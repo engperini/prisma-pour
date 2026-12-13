@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PALETTE } from '../docs/logic.js';
-import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, tiltAngle, runBoundedAnimation } from '../docs/bottle.js';
+import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, pourPose, tiltAngle, runBoundedAnimation, POUR_TIMING } from '../docs/bottle.js';
 
 test('adjacent equal colors render as one continuous liquid region', () => {
   assert.deepEqual(liquidRuns([0,0,1,1,1,0]), [
@@ -23,23 +23,44 @@ test('ghost bottle has distinct SVG IDs so its liquid stays visible while the so
   assert.ok(!ghost.includes('id="clip-1"'));
 });
 
-test('external stream starts at the tilted bottle lip, not at a tube above the target', () => {
+test('horizontal pour aligns the rotated mouth with the upright receiving mouth', () => {
   const source = { left: 180, top: 280, width: 70, height: 180 };
   const target = { left: 60, top: 500, width: 70, height: 180 };
-  const line = pourVisualGeometry(source, target);
-  assert.ok(line.startY < target.top && line.startY > target.top - 65);
-  assert.ok(line.endY > target.top && line.endY < target.top + 15);
-  assert.ok(line.startX < line.endX); // source is to the right, tilted to the left
-  assert.ok(line.length < 100);
-  assert.ok(line.angle > 0);
+  const pose = pourPose(source,target,390);
+  const line = pourVisualGeometry(source,target,390);
+  assert.equal(pose.angle,-90);
+  assert.equal(line.startX,line.endX);
+  assert.equal(line.endX,target.left+target.width/2);
+  assert.equal(line.startY,target.top-46);
+  assert.ok(line.endY > target.top);
+  const lipY = 8*source.height/226;
+  const radians = pose.angle*Math.PI/180;
+  const mouthX = source.left+pose.dx+source.width/2-(lipY-24)*Math.sin(radians);
+  const mouthY = source.top+pose.dy+24+(lipY-24)*Math.cos(radians);
+  assert.ok(Math.abs(mouthX-line.startX)<.01);
+  assert.ok(Math.abs(mouthY-line.startY)<.01);
+  assert.equal(line.angle,0);
 });
 
-test('same-column pour tilts inward instead of clipping outside the phone', () => {
-  const left = { left: 60, top: 280, width: 70, height: 180 };
-  const right = { left: 280, top: 280, width: 70, height: 180 };
-  assert.equal(tiltAngle(left, { ...left, top: 500 }, 390), -54);
-  assert.equal(tiltAngle(right, { ...right, top: 500 }, 390), 54);
-  assert.ok(pourVisualGeometry(left, { ...left, top: 500 }, 390).startX < left.left + left.width/2);
+test('every target column orients a 90-degree pour inward', () => {
+  const source = { left: 60, top: 260, width: 70, height: 180 };
+  for (const x of [60,170,280]) {
+    const target = { left:x, top:480, width:70, height:180 };
+    const pose = pourPose(source,target,390);
+    const line = pourVisualGeometry(source,target,390);
+    assert.equal(Math.abs(pose.angle),90);
+    assert.equal(line.startX,x+35);
+    assert.equal(line.endX,x+35);
+  }
+  assert.equal(tiltAngle(source,{left:60,top:480,width:70,height:180},390),-90);
+  assert.equal(tiltAngle(source,{left:280,top:480,width:70,height:180},390),90);
+});
+
+test('stream begins after the bottle is horizontal and ends before it returns', () => {
+  const {duration,arrival,departure,streamDelay,streamDuration,returnDelay}=POUR_TIMING;
+  assert.ok(duration*arrival <= streamDelay);
+  assert.ok(streamDelay+streamDuration <= duration*departure);
+  assert.ok(streamDelay+streamDuration+returnDelay >= duration);
 });
 
 test('animation finishes on a timer even when background tabs stop animation frames', async () => {

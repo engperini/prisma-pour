@@ -21,6 +21,11 @@
         <div class="progress" aria-label="Progresso dos níveis"><div id="progress-fill"></div></div>
         <div class="moves-label"><span class="eyebrow">MOVIMENTOS</span><strong id="moves">00</strong></div>
       </div>
+      <div class="mode-switch" role="group" aria-label="Escolha o ritmo do jogo">
+        <button id="mode-casual" class="mode-choice" type="button" aria-pressed="true">Casual</button>
+        <button id="mode-desafio" class="mode-choice" type="button" aria-pressed="false">Desafio crescente</button>
+      </div>
+      <p class="mode-note" id="mode-note">Casual · jogue sem pressão.</p>
       <div class="intro"><h2 id="headline">Faça as cores se encontrarem.</h2><p id="subtitle">Toque em um frasco e depois em outro para transferir a cor.</p></div>
       <div class="board-wrap"><div class="board" id="board" role="group" aria-label="Frascos do jogo"></div><div id="stream" class="stream" aria-hidden="true"></div></div>
       <div class="status-row"><span class="status-dot" aria-hidden="true"></span><span id="status" role="status" aria-live="polite">Cada frasco comporta quatro camadas.</span></div>

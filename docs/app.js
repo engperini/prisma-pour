@@ -1,16 +1,14 @@
-import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './logic.js';
-import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, tiltAngle, runBoundedAnimation, LAYER_HEIGHT } from './bottle.js';
+import { PALETTE, copy, move, solved, solve, difficulty } from './logic.js';
+import { modeLevels, loadProgress, saveProgress, pickMode } from './progress.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, pourPose, runBoundedAnimation, POUR_TIMING, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
-let level = 0, board = copy(LEVELS[0]), history = [], moves = 0, selected = null, busy = false, soundOn = true, audio;
-try {
-  const s = JSON.parse(localStorage.getItem('prisma-pour-save') || 'null');
-  if (s && Number.isInteger(s.level) && s.level >= 0 && s.level < LEVELS.length && validBoard(s.board) && JSON.stringify(s.board.flat().sort()) === JSON.stringify(LEVELS[s.level].flat().sort())) {
-    level = s.level; board = s.board; moves = Number.isInteger(s.moves) && s.moves >= 0 ? s.moves : 0;
-  }
-  soundOn = localStorage.getItem('prisma-pour-sound') !== 'off';
-} catch { /* Storage may be blocked in privacy mode. */ }
-function save() { try { localStorage.setItem('prisma-pour-save', JSON.stringify({ level, board, moves })); } catch {} }
+let mode = pickMode(localStorage);
+let { level, board, moves } = loadProgress(localStorage,mode);
+let history = [], selected = null, busy = false, soundOn = true, audio;
+try { soundOn = localStorage.getItem('prisma-pour-sound') !== 'off'; }
+catch { /* Storage may be blocked in privacy mode. */ }
+function save() { saveProgress(localStorage,mode,{level,board,moves}); }
 function say(message) { el.status.textContent = message; }
 function synth(kind) {
   if (!soundOn) return;
@@ -32,9 +30,21 @@ function synth(kind) {
   } catch { /* Playing without sound remains possible. */ }
 }
 function render() {
-  el.level.innerHTML = `${String(level + 1).padStart(2,'0')} <span>/ ${String(LEVELS.length).padStart(2,'0')}</span>`;
+  const levels = modeLevels(mode);
+  el.level.innerHTML = `${String(level + 1).padStart(2,'0')} <span>/ ${String(levels.length).padStart(2,'0')}</span>`;
   el.moves.textContent = String(moves).padStart(2,'0');
-  el.progress.style.width = `${((level + 1) / LEVELS.length) * 100}%`;
+  el.progress.style.width = `${((level + 1) / levels.length) * 100}%`;
+  for (const option of ['casual','desafio']) {
+    const button = $(`mode-${option}`);
+    button.setAttribute('aria-pressed',String(mode === option));
+    button.classList.toggle('is-active',mode === option);
+    button.disabled = busy;
+  }
+  const { colors, fragments } = difficulty(levels[level]);
+  const spares = levels[level].filter(tube => !tube.length).length;
+  $('mode-note').textContent = mode === 'desafio'
+    ? `${colors} cores · ${fragments} blocos a unir · ${spares} ${spares === 1 ? 'frasco livre' : 'frascos livres'}.`
+    : 'Casual: jogue no seu ritmo, sem pressão ou cronômetro.';
   el.board.style.setProperty('--columns', board.length);
   el.board.style.setProperty('--mobile-columns', board.length > 6 ? 4 : 3);
   el.board.replaceChildren(...board.map((b, index) => {
@@ -60,8 +70,8 @@ function render() {
 function finish() {
   synth('win');
   $('win-copy').textContent = `Desafio ${level + 1} resolvido em ${moves} ${moves === 1 ? 'movimento' : 'movimentos'}.`;
-  $('win-title').textContent = level === LEVELS.length - 1 ? 'Você dominou as cores.' : 'Tudo em seu lugar.';
-  el.next.textContent = level === LEVELS.length - 1 ? 'Jogar de novo ↻' : 'Próximo desafio →';
+  $('win-title').textContent = level === modeLevels(mode).length - 1 ? 'Você dominou as cores.' : 'Tudo em seu lugar.';
+  el.next.textContent = level === modeLevels(mode).length - 1 ? 'Jogar de novo ↻' : 'Próximo desafio →';
   el.win.hidden = false; el.next.focus();
 }
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
@@ -75,9 +85,9 @@ async function animatePour(from, to, color, amount) {
   ghost.querySelector('.bottle-svg').outerHTML = ghostBottleSvg(board[from], from, PALETTE);
   ghost.style.cssText = `position:fixed;left:${ar.left}px;top:${ar.top}px;width:${ar.width}px;height:${ar.height}px;margin:0;z-index:25;pointer-events:none;transform-origin:50% 24px`;
   document.body.append(ghost); a.style.visibility = 'hidden'; b.classList.add('is-receiving');
-  const dx = br.left - ar.left, dy = br.top - ar.top - 65, angle = tiltAngle(ar, br, innerWidth);
-  ghost.animate([{transform:'translate(0,0) rotate(0deg)'},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.26},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.80},{transform:'translate(0,0) rotate(0deg)'}], {duration:1120,easing:'ease-in-out'});
-  await delay(260);
+  const pose = pourPose(ar, br, innerWidth);
+  ghost.animate([{transform:'translate(0,0) rotate(0deg)'},{transform:`translate(${pose.dx}px,${pose.dy}px) rotate(${pose.angle}deg)`,offset:POUR_TIMING.arrival},{transform:`translate(${pose.dx}px,${pose.dy}px) rotate(${pose.angle}deg)`,offset:POUR_TIMING.departure},{transform:'translate(0,0) rotate(0deg)'}], {duration:POUR_TIMING.duration,easing:'ease-in-out'});
+  await delay(POUR_TIMING.streamDelay);
   const svg = b.querySelector('svg'), stack = svg.querySelector('.liquid-stack');
   const ns = 'http://www.w3.org/2000/svg';
   const incoming = document.createElementNS(ns,'rect');
@@ -99,7 +109,7 @@ async function animatePour(from, to, color, amount) {
   const line = pourVisualGeometry(ar, br, innerWidth);
   el.stream.style.cssText = `left:${line.startX - 3}px;top:${line.startY}px;height:${line.length}px;transform:rotate(${-line.angle}deg);--stream-color:${PALETTE[color].hex}`;
   el.stream.classList.add('active'); synth('pour');
-  await runBoundedAnimation(650, t => {
+  await runBoundedAnimation(POUR_TIMING.streamDuration, t => {
     const state = pourFrame(plan,t);
     incoming.setAttribute('y',String(state.surface)); incoming.setAttribute('height',String(state.fillHeight));
     meniscus.setAttribute('cy',String(state.surface)); meniscus.style.opacity = t < .22 ? '0' : '.7';
@@ -113,7 +123,7 @@ async function animatePour(from, to, color, amount) {
     }
   });
   el.stream.classList.remove('active'); inside.remove();
-  await delay(210); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
+  await delay(POUR_TIMING.returnDelay); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
 }
 async function choose(index) {
   if (busy || !el.win.hidden) return;
@@ -134,7 +144,7 @@ async function choose(index) {
   if (solved(board)) { say('Desafio resolvido!'); finish(); }
   else say(`${result.amount} ${result.amount === 1 ? 'camada transferida' : 'camadas transferidas'}. Continue!`);
 }
-function restart() { if (busy) return; board = copy(LEVELS[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Nível reiniciado.'); }
+function restart() { if (busy) return; board = copy(modeLevels(mode)[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Nível reiniciado.'); }
 $('undo').addEventListener('click', () => { if (busy || !history.length) return; board = history.pop(); moves = Math.max(0,moves - 1); selected = null; save(); render(); say('Último movimento desfeito.'); });
 $('restart').addEventListener('click', restart);
 $('hint').addEventListener('click', () => {
@@ -149,7 +159,19 @@ $('hint').addEventListener('click', () => {
   },20);
 });
 el.sound.addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('prisma-pour-sound',soundOn ? 'on':'off'); } catch {} render(); if (soundOn) synth('select'); });
-el.next.addEventListener('click', () => { level = (level + 1) % LEVELS.length; board = copy(LEVELS[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Novo desafio. Boa sorte!'); el.board.querySelector('button')?.focus(); });
-document.addEventListener('keydown', e => { if (e.target instanceof HTMLElement && ['INPUT','TEXTAREA'].includes(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z') $('undo').click(); else if (k === 'h') $('hint').click(); else if (k === 'r') $('restart').click(); else if (k === 'escape' && selected !== null) { selected = null; render(); say('Seleção cancelada.'); } else if (/^[1-7]$/.test(k) && !e.repeat && Number(k) <= board.length) choose(Number(k)-1); });
+function selectMode(next) {
+  if (busy || mode === next) return;
+  save(); mode = next;
+  try { localStorage.setItem('prisma-pour-mode',mode); } catch {}
+  ({ level, board, moves } = loadProgress(localStorage,mode));
+  history = []; selected = null; el.win.hidden = true;
+  render();
+  if (solved(board)) finish();
+  else say(mode === 'desafio' ? 'Desafio crescente: cores e blocos misturados aumentam a cada fase.' : 'Modo casual: jogue no seu ritmo.');
+}
+$('mode-casual').addEventListener('click', () => selectMode('casual'));
+$('mode-desafio').addEventListener('click', () => selectMode('desafio'));
+el.next.addEventListener('click', () => { const levels = modeLevels(mode); level = (level + 1) % levels.length; board = copy(levels[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Novo desafio. Boa sorte!'); el.board.querySelector('button')?.focus(); });
+document.addEventListener('keydown', e => { if (e.target instanceof HTMLElement && ['INPUT','TEXTAREA'].includes(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z') $('undo').click(); else if (k === 'h') $('hint').click(); else if (k === 'r') $('restart').click(); else if (k === 'escape' && selected !== null) { selected = null; render(); say('Seleção cancelada.'); } else if (/^[1-9]$/.test(k) && !e.repeat && Number(k) <= board.length) choose(Number(k)-1); });
 render(); if (solved(board)) finish();
-window.__prisma = { snapshot: () => ({ level, board: copy(board), moves, selected, busy }) };
+window.__prisma = { snapshot: () => ({ mode, level, board: copy(board), moves, selected, busy }) };

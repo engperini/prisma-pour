@@ -3,6 +3,7 @@ import { CAPACITY } from './logic.js';
 export const BOTTOM_Y = 216;
 export const LAYER_HEIGHT = 44;
 export const MOUTH_Y = 12;
+export const POUR_TIMING = { duration:1300, arrival:.23, departure:.74, streamDelay:310, streamDuration:650, returnDelay:360 };
 
 export function surfaceY(count) { return BOTTOM_Y - count * LAYER_HEIGHT; }
 
@@ -64,21 +65,33 @@ export function runBoundedAnimation(duration, draw, options = {}) {
 }
 
 export function tiltAngle(source, target, viewportWidth = 390) {
-  const delta = target.left - source.left;
-  if (Math.abs(delta) > 10) return delta > 0 ? 54 : -54;
-  return target.left + target.width / 2 < viewportWidth / 2 ? -54 : 54;
+  const center = target.left + target.width / 2;
+  const roomLeft = center, roomRight = viewportWidth - center;
+  // The horizontal body extends away from its mouth; do not clip at the screen edge.
+  const needed = source.height * .9;
+  if (roomLeft < needed || roomRight < needed) return roomLeft >= roomRight ? 90 : -90;
+  return source.left + source.width / 2 <= center ? 90 : -90;
+}
+
+export function pourPose(source, target, viewportWidth = 390) {
+  const angle = tiltAngle(source, target, viewportWidth);
+  const pivotY = 24, lipY = 8 * source.height / 226;
+  const center = target.left + target.width / 2;
+  const lipXOffset = (pivotY - lipY) * Math.sin(angle * Math.PI / 180);
+  const lipTop = target.top - 46;
+  return {
+    angle,
+    dx: center - source.width / 2 - lipXOffset - source.left,
+    dy: lipTop - pivotY - source.top,
+    lipX: center,
+    lipY: lipTop,
+  };
 }
 
 export function pourVisualGeometry(source, target, viewportWidth = 390) {
-  const tilt = tiltAngle(source, target, viewportWidth);
-  const radians = tilt * Math.PI / 180;
-  const lipY = 8 * source.height / 226;
-  const pivotY = 24;
-  const startX = target.left + target.width / 2 - (lipY - pivotY) * Math.sin(radians);
-  const startY = target.top - 65 + pivotY + (lipY - pivotY) * Math.cos(radians);
-  const endX = target.left + target.width / 2;
+  const pose = pourPose(source, target, viewportWidth);
   const endY = target.top + 8 * target.height / 226;
-  return { startX, startY, endX, endY, length: Math.hypot(endX-startX,endY-startY), angle: Math.atan2(endX-startX,endY-startY) * 180 / Math.PI };
+  return { startX: pose.lipX, startY: pose.lipY, endX: pose.lipX, endY, length: endY - pose.lipY, angle: 0 };
 }
 
 export function ghostBottleSvg(bottle, index, palette) {
