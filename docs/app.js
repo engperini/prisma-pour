@@ -1,4 +1,5 @@
 import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './engine.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
 let level = 0, board = copy(LEVELS[0]), history = [], moves = 0, selected = null, busy = false, soundOn = true, audio;
@@ -44,16 +45,9 @@ function render() {
     button.setAttribute('aria-pressed', String(selected === index));
     button.title = `Frasco ${index + 1}`;
     const shadow = document.createElement('span'); shadow.className = 'tube-shadow';
-    const neck = document.createElement('span'); neck.className = 'neck';
-    const rim = document.createElement('span'); rim.className = 'rim';
-    const vessel = document.createElement('span'); vessel.className = 'vessel';
     const num = document.createElement('span'); num.className = 'tube-num'; num.textContent = String(index + 1); num.setAttribute('aria-hidden','true');
-    b.forEach((color, slot) => {
-      const layer = document.createElement('span'); layer.className = 'liquid'; layer.setAttribute('aria-hidden','true');
-      layer.style.cssText = `--slot:${slot};--color:${PALETTE[color].hex};--light:${PALETTE[color].light};--dark:color-mix(in srgb, ${PALETTE[color].hex} 65%, #12232c)`;
-      vessel.append(layer);
-    });
-    button.append(shadow,neck,vessel,rim,num);
+    button.innerHTML = bottleSvg(b, index, PALETTE);
+    button.append(shadow, num);
     button.addEventListener('click', () => choose(index));
     return button;
   }));
@@ -71,21 +65,60 @@ function finish() {
   el.win.hidden = false; el.next.focus();
 }
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-async function animatePour(from, to, color) {
+async function animatePour(from, to, color, amount) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const a = el.board.querySelector(`[data-index="${from}"]`), b = el.board.querySelector(`[data-index="${to}"]`);
   if (!a || !b) return;
+  const plan = fillPlan(board[to].length, amount);
   const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
-  const ghost = a.cloneNode(true); ghost.removeAttribute('id'); ghost.style.cssText = `position:fixed;left:${ar.left}px;top:${ar.top}px;width:${ar.width}px;height:${ar.height}px;margin:0;z-index:25;pointer-events:none;transform-origin:50% 24px`;
+  const ghost = a.cloneNode(true);
+  ghost.querySelector('.bottle-svg').outerHTML = ghostBottleSvg(board[from], from, PALETTE);
+  ghost.style.cssText = `position:fixed;left:${ar.left}px;top:${ar.top}px;width:${ar.width}px;height:${ar.height}px;margin:0;z-index:25;pointer-events:none;transform-origin:50% 24px`;
   document.body.append(ghost); a.style.visibility = 'hidden'; b.classList.add('is-receiving');
-  const dx = br.left - ar.left, dy = br.top - ar.top - 65, angle = dx >= 0 ? 55 : -55;
-  ghost.animate([{transform:'translate(0,0) rotate(0deg)'},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.38},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.72},{transform:'translate(0,0) rotate(0deg)'}], {duration:630,easing:'ease-in-out'});
-  await delay(215);
-  const midX = br.left + br.width / 2, midY = br.top + 34, startY = br.top - 20;
-  el.stream.style.cssText = `left:${midX - 3}px;top:${startY}px;height:${Math.max(20,midY-startY)}px;--stream-color:${PALETTE[color].hex}`;
+  const dx = br.left - ar.left, dy = br.top - ar.top - 65, angle = dx >= 0 ? 54 : -54;
+  ghost.animate([{transform:'translate(0,0) rotate(0deg)'},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.26},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.80},{transform:'translate(0,0) rotate(0deg)'}], {duration:1120,easing:'ease-in-out'});
+  await delay(260);
+  const svg = b.querySelector('svg'), stack = svg.querySelector('.liquid-stack');
+  const ns = 'http://www.w3.org/2000/svg';
+  const incoming = document.createElementNS(ns,'rect');
+  incoming.setAttribute('x','8'); incoming.setAttribute('width','70'); incoming.setAttribute('y',String(plan.startY)); incoming.setAttribute('height','0'); incoming.setAttribute('fill',PALETTE[color].hex);
+  incoming.setAttribute('class','incoming-fill');
+  const meniscus = document.createElementNS(ns,'ellipse');
+  meniscus.setAttribute('cx','43'); meniscus.setAttribute('cy',String(plan.startY)); meniscus.setAttribute('rx','32'); meniscus.setAttribute('ry','4'); meniscus.setAttribute('fill',PALETTE[color].light);
+  meniscus.setAttribute('class','incoming-surface'); meniscus.style.opacity = '0';
+  const inside = document.createElementNS(ns,'path');
+  inside.setAttribute('class','inside-stream'); inside.setAttribute('stroke',PALETTE[color].light);
+  inside.setAttribute('d',`M43 ${plan.mouthY} V${plan.mouthY}`);
+  const shade = stack.querySelector('rect[pointer-events="none"]');
+  stack.insertBefore(incoming,shade); stack.insertBefore(meniscus,shade); stack.append(inside);
+  const oldSurface = b.querySelector('.liquid-run:last-of-type .liquid-surface');
+  if (board[to].at(-1) === color && oldSurface) oldSurface.style.opacity = '0';
+  const sourceBody = ghost.querySelector('.liquid-run:last-of-type .liquid-body');
+  const sourceSurface = ghost.querySelector('.liquid-run:last-of-type .liquid-surface');
+  const sourceY = Number(sourceBody?.getAttribute('y')), sourceHeight = Number(sourceBody?.getAttribute('height'));
+  const line = pourVisualGeometry(ar, br);
+  el.stream.style.cssText = `left:${line.startX - 3}px;top:${line.startY}px;height:${line.length}px;transform:rotate(${-line.angle}deg);--stream-color:${PALETTE[color].hex}`;
   el.stream.classList.add('active'); synth('pour');
-  await delay(245); el.stream.classList.remove('active');
-  await delay(170); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
+  await new Promise(resolve => {
+    const start = performance.now(), duration = 650;
+    function frame(now) {
+      const t = Math.min(1,(now-start)/duration), state = pourFrame(plan,t);
+      incoming.setAttribute('y',String(state.surface)); incoming.setAttribute('height',String(state.fillHeight));
+      meniscus.setAttribute('cy',String(state.surface)); meniscus.style.opacity = t < .22 ? '0' : '.7';
+      inside.setAttribute('d',`M43 ${plan.mouthY} V${state.streamEnd}`);
+      inside.style.opacity = t === 1 ? '0' : '.85';
+      if (sourceBody) {
+        const spent = Math.max(0,(t-.22)/.78) * amount * LAYER_HEIGHT;
+        sourceBody.setAttribute('y',String(sourceY + spent));
+        sourceBody.setAttribute('height',String(Math.max(0,sourceHeight-spent)));
+        sourceSurface?.setAttribute('cy',String(sourceY + spent));
+      }
+      if (t < 1) requestAnimationFrame(frame); else resolve();
+    }
+    requestAnimationFrame(frame);
+  });
+  el.stream.classList.remove('active'); inside.remove();
+  await delay(210); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
 }
 async function choose(index) {
   if (busy || !el.win.hidden) return;
@@ -101,7 +134,7 @@ async function choose(index) {
     return;
   }
   busy = true; render();
-  await animatePour(selected, index, result.color);
+  await animatePour(selected, index, result.color, result.amount);
   history.push(copy(board)); board = result.board; selected = null; moves++; busy = false; save(); render();
   if (solved(board)) { say('Desafio resolvido!'); finish(); }
   else say(`${result.amount} ${result.amount === 1 ? 'camada transferida' : 'camadas transferidas'}. Continue!`);

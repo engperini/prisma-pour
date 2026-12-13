@@ -5,7 +5,8 @@ Jogo original de ordenar líquidos coloridos. Toque em dois frascos para transfe
 ## Recursos
 
 - Cinco desafios progressivos e solucionáveis, com dica por busca de estados.
-- Animação de transferência, sons sintetizados com Web Audio e opção de silenciar.
+- Frascos de vidro desenhados em SVG contínuo: cores iguais formam um único volume, com fluxo pela boca e enchimento progressivo.
+- Animação de transferência, efeitos sonoros sintetizados com Web Audio e opção de silenciar.
 - Desfazer, reiniciar, progresso salvo no navegador e navegação por teclado (`1`–`7` para frascos; `Z`, `H`, `R`).
 - Interface responsiva, rótulos acessíveis e opção de movimento reduzido.
 - Sem dependências de JavaScript, APIs pagas ou coleta de dados. A fonte remota é opcional; há fallback local.
@@ -21,4 +22,4 @@ Abra `http://localhost:8765/`. Para hospedar no GitHub Pages, configure **Settin
 
 ## Origem e direitos
 
-A mecânica clássica de *water sort* — passar somente as camadas superiores para um frasco vazio ou da mesma cor — serviu de referência. O nome, a interface, a arte CSS, a música/efeitos sonoros sintetizados e o código deste projeto foram criados para este jogo; nenhuma arte, logo, áudio ou arquivo do aplicativo mostrado na referência foi reutilizado. Referência de regra: [Water Sort Puzzle](https://www.watersort.in/). Licença MIT para o código deste repositório.
+A mecânica clássica de *water sort* — passar somente as camadas superiores para um frasco vazio ou da mesma cor — serviu de referência. O nome, a interface, a arte SVG/CSS, os efeitos sonoros sintetizados e o código deste projeto foram criados para este jogo; nenhuma arte, logo, áudio ou arquivo do aplicativo mostrado na referência foi reutilizado. Referência de regra: [Water Sort Puzzle](https://www.watersort.in/). Licença MIT para o código deste repositório.

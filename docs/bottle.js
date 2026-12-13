@@ -1,0 +1,74 @@
+import { CAPACITY } from './engine.js';
+
+export const BOTTOM_Y = 216;
+export const LAYER_HEIGHT = 44;
+export const MOUTH_Y = 12;
+
+export function surfaceY(count) { return BOTTOM_Y - count * LAYER_HEIGHT; }
+
+// Liquid is a volume: adjacent equal layers have no internal border or meniscus.
+export function liquidRuns(bottle) {
+  const runs = [];
+  bottle.forEach((color, slot) => {
+    const previous = runs.at(-1);
+    if (previous?.color === color) previous.count++;
+    else runs.push({ color, start: slot, count: 1 });
+  });
+  return runs;
+}
+
+export function fillPlan(before, amount) {
+  if (!Number.isInteger(before) || !Number.isInteger(amount) || before < 0 || amount < 1 || before + amount > CAPACITY) return null;
+  return { mouthY: MOUTH_Y, startY: surfaceY(before), endY: surfaceY(before + amount) };
+}
+
+export function pourFrame(plan, progress) {
+  const t = Math.max(0, Math.min(1, progress));
+  const travel = Math.min(1, t / .22);
+  const rise = Math.max(0, (t - .22) / .78);
+  const eased = 1 - Math.pow(1 - rise, 2.4);
+  const surface = plan.startY + (plan.endY - plan.startY) * eased;
+  return {
+    streamEnd: t < .22 ? plan.mouthY + (plan.startY - plan.mouthY) * travel : surface,
+    surface,
+    fillHeight: plan.startY - surface,
+  };
+}
+
+export function pourVisualGeometry(source, target) {
+  const tilt = target.left >= source.left ? 54 : -54;
+  const radians = tilt * Math.PI / 180;
+  const lipY = 8 * source.height / 226;
+  const pivotY = 24;
+  const startX = target.left + target.width / 2 - (lipY - pivotY) * Math.sin(radians);
+  const startY = target.top - 65 + pivotY + (lipY - pivotY) * Math.cos(radians);
+  const endX = target.left + target.width / 2;
+  const endY = target.top + 8 * target.height / 226;
+  return { startX, startY, endX, endY, length: Math.hypot(endX-startX,endY-startY), angle: Math.atan2(endX-startX,endY-startY) * 180 / Math.PI };
+}
+
+export function ghostBottleSvg(bottle, index, palette) {
+  return bottleSvg(bottle, `ghost-${index}`, palette);
+}
+
+export function bottleSvg(bottle, index, palette) {
+  const runs = liquidRuns(bottle);
+  const liquid = runs.map(({ color, start, count }) => {
+    const y = surfaceY(start + count), height = count * LAYER_HEIGHT;
+    return `<g class="liquid-run" data-color="${color}"><rect class="liquid-body" x="8" y="${y}" width="70" height="${height}" fill="${palette[color].hex}"/><ellipse class="liquid-surface" cx="43" cy="${y}" rx="32" ry="4" fill="${palette[color].light}" opacity=".58"/></g>`;
+  }).join('');
+  return `<svg class="bottle-svg" viewBox="0 0 86 226" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <defs>
+      <clipPath id="clip-${index}"><path d="M30 12 H56 V29 C69 34 73 40 73 49 V202 Q73 216 62 216 H24 Q13 216 13 202 V49 C13 40 17 34 30 29 Z"/></clipPath>
+      <linearGradient id="glass-${index}" x1="0" x2="1"><stop stop-color="#b0eee6" stop-opacity=".21"/><stop offset=".22" stop-color="#efffff" stop-opacity=".06"/><stop offset=".7" stop-color="#091b23" stop-opacity=".25"/><stop offset="1" stop-color="#c7eff0" stop-opacity=".18"/></linearGradient>
+      <linearGradient id="shade-${index}" x1="0" x2="1"><stop stop-color="#05232e" stop-opacity=".30"/><stop offset=".28" stop-color="#fff" stop-opacity=".06"/><stop offset=".75" stop-color="#071d25" stop-opacity=".09"/><stop offset="1" stop-color="#03121b" stop-opacity=".35"/></linearGradient>
+    </defs>
+    <path class="glass-outline" d="M29 8 Q43 5 57 8 V28 C70 32 77 38 77 49 V203 Q77 221 63 221 H23 Q9 221 9 203 V49 C9 38 16 32 29 28 Z" fill="url(#glass-${index})" stroke="#c2e4e1" stroke-opacity=".72" stroke-width="2.2"/>
+    <g class="liquid-stack" clip-path="url(#clip-${index})">${liquid}<rect x="8" y="36" width="70" height="181" fill="url(#shade-${index})" pointer-events="none"/></g>
+    <path d="M24 43 C17 47 17 55 17 72 V196" fill="none" stroke="#fff" stroke-opacity=".29" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M64 38 C69 42 70 49 70 64 V195" fill="none" stroke="#e6f9ed" stroke-opacity=".16" stroke-width="2" stroke-linecap="round"/>
+    <path d="M29 8 V27 M57 8 V27" fill="none" stroke="#d7f0e7" stroke-opacity=".60" stroke-width="2"/>
+    <ellipse class="bottle-rim" cx="43" cy="8" rx="15" ry="5" fill="#233c43" stroke="#d5efe7" stroke-opacity=".8" stroke-width="2"/>
+    <ellipse cx="43" cy="8" rx="12" ry="2.5" fill="#102931" opacity=".78"/>
+  </svg>`;
+}
