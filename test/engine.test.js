@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard, countRun } from '../docs/engine.js';
+import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard, countRun } from '../docs/logic.js';
 
 test('all shipped levels are well-formed and solvable', () => {
   for (const [i, b] of LEVELS.entries()) {

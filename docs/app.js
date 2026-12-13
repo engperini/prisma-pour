@@ -1,4 +1,4 @@
-import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './engine.js';
+import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './logic.js';
 import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };

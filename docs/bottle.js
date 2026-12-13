@@ -1,4 +1,4 @@
-import { CAPACITY } from './engine.js';
+import { CAPACITY } from './logic.js';
 
 export const BOTTOM_Y = 216;
 export const LAYER_HEIGHT = 44;

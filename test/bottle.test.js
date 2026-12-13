@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PALETTE } from '../docs/engine.js';
+import { PALETTE } from '../docs/logic.js';
 import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry } from '../docs/bottle.js';
 
 test('adjacent equal colors render as one continuous liquid region', () => {
