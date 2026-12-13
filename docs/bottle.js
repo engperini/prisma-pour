@@ -35,6 +35,34 @@ export function pourFrame(plan, progress) {
   };
 }
 
+export function runBoundedAnimation(duration, draw, options = {}) {
+  const now = options.now || (() => performance.now());
+  const requestFrame = options.requestFrame || (cb => requestAnimationFrame(cb));
+  const cancelFrame = options.cancelFrame || (id => cancelAnimationFrame(id));
+  const setTimer = options.setTimer || ((cb, ms) => setTimeout(cb, ms));
+  const clearTimer = options.clearTimer || (id => clearTimeout(id));
+  return new Promise(resolve => {
+    let finished = false, frameId, timerId;
+    const start = now();
+    function finish() {
+      if (finished) return;
+      finished = true;
+      if (frameId !== undefined) cancelFrame(frameId);
+      clearTimer(timerId);
+      draw(1);
+      resolve();
+    }
+    function tick(timestamp) {
+      if (finished) return;
+      const t = Math.min(1,Math.max(0,(timestamp-start)/duration));
+      if (t >= 1) finish();
+      else { draw(t); frameId = requestFrame(tick); }
+    }
+    timerId = setTimer(finish, duration + 180);
+    frameId = requestFrame(tick);
+  });
+}
+
 export function tiltAngle(source, target, viewportWidth = 390) {
   const delta = target.left - source.left;
   if (Math.abs(delta) > 10) return delta > 0 ? 54 : -54;

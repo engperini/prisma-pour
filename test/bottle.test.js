@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PALETTE } from '../docs/logic.js';
-import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, tiltAngle } from '../docs/bottle.js';
+import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, tiltAngle, runBoundedAnimation } from '../docs/bottle.js';
 
 test('adjacent equal colors render as one continuous liquid region', () => {
   assert.deepEqual(liquidRuns([0,0,1,1,1,0]), [
@@ -40,6 +40,37 @@ test('same-column pour tilts inward instead of clipping outside the phone', () =
   assert.equal(tiltAngle(left, { ...left, top: 500 }, 390), -54);
   assert.equal(tiltAngle(right, { ...right, top: 500 }, 390), 54);
   assert.ok(pourVisualGeometry(left, { ...left, top: 500 }, 390).startX < left.left + left.width/2);
+});
+
+test('animation finishes on a timer even when background tabs stop animation frames', async () => {
+  let frame, fallback, cancelled = false;
+  const frames = [];
+  const done = runBoundedAnimation(650, t => frames.push(t), {
+    now: () => 0,
+    requestFrame: cb => { frame = cb; return 7; },
+    cancelFrame: id => { assert.equal(id,7); cancelled = true; },
+    setTimer: cb => { fallback = cb; return 8; },
+    clearTimer: () => {},
+  });
+  fallback(); await done;
+  assert.deepEqual(frames,[1]);
+  assert.ok(cancelled);
+  frame(1000); assert.deepEqual(frames,[1]);
+});
+
+test('visible animation progresses and finishes without a duplicate final frame', async () => {
+  let frame, cleared = false;
+  const frames = [];
+  const done = runBoundedAnimation(650, t => frames.push(t), {
+    now: () => 0,
+    requestFrame: cb => { frame = cb; return 1; },
+    cancelFrame: () => {},
+    setTimer: () => 2,
+    clearTimer: () => { cleared = true; },
+  });
+  frame(325); frame(650); await done;
+  assert.deepEqual(frames,[.5,1]);
+  assert.ok(cleared);
 });
 
 test('neck and shoulders use a single continuous glass silhouette', () => {

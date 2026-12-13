@@ -1,5 +1,5 @@
 import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './logic.js';
-import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, tiltAngle, LAYER_HEIGHT } from './bottle.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, tiltAngle, runBoundedAnimation, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
 let level = 0, board = copy(LEVELS[0]), history = [], moves = 0, selected = null, busy = false, soundOn = true, audio;
@@ -99,23 +99,18 @@ async function animatePour(from, to, color, amount) {
   const line = pourVisualGeometry(ar, br, innerWidth);
   el.stream.style.cssText = `left:${line.startX - 3}px;top:${line.startY}px;height:${line.length}px;transform:rotate(${-line.angle}deg);--stream-color:${PALETTE[color].hex}`;
   el.stream.classList.add('active'); synth('pour');
-  await new Promise(resolve => {
-    const start = performance.now(), duration = 650;
-    function frame(now) {
-      const t = Math.min(1,(now-start)/duration), state = pourFrame(plan,t);
-      incoming.setAttribute('y',String(state.surface)); incoming.setAttribute('height',String(state.fillHeight));
-      meniscus.setAttribute('cy',String(state.surface)); meniscus.style.opacity = t < .22 ? '0' : '.7';
-      inside.setAttribute('d',`M43 ${plan.mouthY} V${state.streamEnd}`);
-      inside.style.opacity = t === 1 ? '0' : '.85';
-      if (sourceBody) {
-        const spent = Math.max(0,(t-.22)/.78) * amount * LAYER_HEIGHT;
-        sourceBody.setAttribute('y',String(sourceY + spent));
-        sourceBody.setAttribute('height',String(Math.max(0,sourceHeight-spent)));
-        sourceSurface?.setAttribute('cy',String(sourceY + spent));
-      }
-      if (t < 1) requestAnimationFrame(frame); else resolve();
+  await runBoundedAnimation(650, t => {
+    const state = pourFrame(plan,t);
+    incoming.setAttribute('y',String(state.surface)); incoming.setAttribute('height',String(state.fillHeight));
+    meniscus.setAttribute('cy',String(state.surface)); meniscus.style.opacity = t < .22 ? '0' : '.7';
+    inside.setAttribute('d',`M43 ${plan.mouthY} V${state.streamEnd}`);
+    inside.style.opacity = t === 1 ? '0' : '.85';
+    if (sourceBody) {
+      const spent = Math.max(0,(t-.22)/.78) * amount * LAYER_HEIGHT;
+      sourceBody.setAttribute('y',String(sourceY + spent));
+      sourceBody.setAttribute('height',String(Math.max(0,sourceHeight-spent)));
+      sourceSurface?.setAttribute('cy',String(sourceY + spent));
     }
-    requestAnimationFrame(frame);
   });
   el.stream.classList.remove('active'); inside.remove();
   await delay(210); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
