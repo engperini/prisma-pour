@@ -1,5 +1,5 @@
 import { CAPACITY, LEVELS, PALETTE, copy, move, solved, solve, validBoard } from './logic.js';
-import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, LAYER_HEIGHT } from './bottle.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, tiltAngle, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
 let level = 0, board = copy(LEVELS[0]), history = [], moves = 0, selected = null, busy = false, soundOn = true, audio;
@@ -75,7 +75,7 @@ async function animatePour(from, to, color, amount) {
   ghost.querySelector('.bottle-svg').outerHTML = ghostBottleSvg(board[from], from, PALETTE);
   ghost.style.cssText = `position:fixed;left:${ar.left}px;top:${ar.top}px;width:${ar.width}px;height:${ar.height}px;margin:0;z-index:25;pointer-events:none;transform-origin:50% 24px`;
   document.body.append(ghost); a.style.visibility = 'hidden'; b.classList.add('is-receiving');
-  const dx = br.left - ar.left, dy = br.top - ar.top - 65, angle = dx >= 0 ? 54 : -54;
+  const dx = br.left - ar.left, dy = br.top - ar.top - 65, angle = tiltAngle(ar, br, innerWidth);
   ghost.animate([{transform:'translate(0,0) rotate(0deg)'},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.26},{transform:`translate(${dx}px,${dy}px) rotate(${angle}deg)`,offset:.80},{transform:'translate(0,0) rotate(0deg)'}], {duration:1120,easing:'ease-in-out'});
   await delay(260);
   const svg = b.querySelector('svg'), stack = svg.querySelector('.liquid-stack');
@@ -96,7 +96,7 @@ async function animatePour(from, to, color, amount) {
   const sourceBody = ghost.querySelector('.liquid-run:last-of-type .liquid-body');
   const sourceSurface = ghost.querySelector('.liquid-run:last-of-type .liquid-surface');
   const sourceY = Number(sourceBody?.getAttribute('y')), sourceHeight = Number(sourceBody?.getAttribute('height'));
-  const line = pourVisualGeometry(ar, br);
+  const line = pourVisualGeometry(ar, br, innerWidth);
   el.stream.style.cssText = `left:${line.startX - 3}px;top:${line.startY}px;height:${line.length}px;transform:rotate(${-line.angle}deg);--stream-color:${PALETTE[color].hex}`;
   el.stream.classList.add('active'); synth('pour');
   await new Promise(resolve => {

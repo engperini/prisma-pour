@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PALETTE } from '../docs/logic.js';
-import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry } from '../docs/bottle.js';
+import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, tiltAngle } from '../docs/bottle.js';
 
 test('adjacent equal colors render as one continuous liquid region', () => {
   assert.deepEqual(liquidRuns([0,0,1,1,1,0]), [
@@ -32,6 +32,14 @@ test('external stream starts at the tilted bottle lip, not at a tube above the t
   assert.ok(line.startX < line.endX); // source is to the right, tilted to the left
   assert.ok(line.length < 100);
   assert.ok(line.angle > 0);
+});
+
+test('same-column pour tilts inward instead of clipping outside the phone', () => {
+  const left = { left: 60, top: 280, width: 70, height: 180 };
+  const right = { left: 280, top: 280, width: 70, height: 180 };
+  assert.equal(tiltAngle(left, { ...left, top: 500 }, 390), -54);
+  assert.equal(tiltAngle(right, { ...right, top: 500 }, 390), 54);
+  assert.ok(pourVisualGeometry(left, { ...left, top: 500 }, 390).startX < left.left + left.width/2);
 });
 
 test('neck and shoulders use a single continuous glass silhouette', () => {

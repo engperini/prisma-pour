@@ -35,8 +35,14 @@ export function pourFrame(plan, progress) {
   };
 }
 
-export function pourVisualGeometry(source, target) {
-  const tilt = target.left >= source.left ? 54 : -54;
+export function tiltAngle(source, target, viewportWidth = 390) {
+  const delta = target.left - source.left;
+  if (Math.abs(delta) > 10) return delta > 0 ? 54 : -54;
+  return target.left + target.width / 2 < viewportWidth / 2 ? -54 : 54;
+}
+
+export function pourVisualGeometry(source, target, viewportWidth = 390) {
+  const tilt = tiltAngle(source, target, viewportWidth);
   const radians = tilt * Math.PI / 180;
   const lipY = 8 * source.height / 226;
   const pivotY = 24;
