@@ -43,7 +43,7 @@ def screenshot(name):
 
 
 if __name__ == '__main__':
-    adb('install', '-r', 'flutter_app/build/app/outputs/flutter-apk/app-debug.apk')
+    adb('install', '-r', 'release/android/app-universal.apk')
     adb('shell', 'am', 'start', '-n', f'{PACKAGE}/.MainActivity')
     time.sleep(7)
     assert adb('shell', 'pidof', PACKAGE).strip(), 'App did not start'

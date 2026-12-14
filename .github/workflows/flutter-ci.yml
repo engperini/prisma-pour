@@ -90,16 +90,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          flutter-version: '3.50.3'
-          channel: stable
-          cache: true
-      - name: Build APK for emulator
-        working-directory: flutter_app
+          name: prisma-pour-android-aab
+          path: release/android
+      - name: Build emulator APK from the signed bundle
         run: |
-          flutter pub get
-          flutter build apk --debug --target-platform android-x64
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" 'https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar'
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          keytool -genkeypair -keystore "$RUNNER_TEMP/emulator.p12" -storetype PKCS12 -alias emulator -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Android Emulator'
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle=release/android/app-release.aab --output="$RUNNER_TEMP/prisma.apks" --mode=universal --ks="$RUNNER_TEMP/emulator.p12" --ks-pass=pass:android --ks-key-alias=emulator --key-pass=pass:android
+          unzip -p "$RUNNER_TEMP/prisma.apks" universal.apk > release/android/app-universal.apk
+          test -s release/android/app-universal.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
