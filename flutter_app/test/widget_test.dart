@@ -18,7 +18,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bottle-0')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('bottle-3')));
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final tilted = tester
+        .widgetList<Transform>(find.byType(Transform))
+        .any((widget) => (widget.transform.storage[1] - 1).abs() < .02);
+    expect(tilted, isTrue, reason: 'a garrafa inclina 90 graus ao despejar');
+    await tester.pump(const Duration(milliseconds: 450));
     final source = tester.widget<BottleTile>(
       find.byKey(const ValueKey('bottle-0')),
     );

@@ -7,6 +7,9 @@ import '../services/leaderboard_service.dart';
 import '../services/platform_store.dart';
 import '../services/progress_store.dart';
 import 'bottle.dart';
+import 'pour_pose.dart';
+
+const _pourDuration = Duration(milliseconds: 700);
 
 const _panel = Color(0xff172b33);
 const _background = Color(0xff101c24);
@@ -147,7 +150,7 @@ class _GamePageState extends State<GamePage> {
       _pourFrom = from;
       _pourTo = index;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 480));
+    await Future<void>.delayed(_pourDuration);
     if (!mounted || !identical(_session, session)) return;
     final completed =
         result.board[index].length == game.capacity &&
@@ -428,13 +431,16 @@ class _GamePageState extends State<GamePage> {
                     SizedBox(
                       width: tileWidth,
                       height: height,
-                      child: BottleTile(
-                        key: ValueKey('bottle-$i'),
-                        index: i,
-                        layers: session.board[i],
-                        selected: _selected == i,
-                        corkVisible: _corkLanding != i,
-                        onTap: _busy ? null : () => _choose(i),
+                      child: Opacity(
+                        opacity: _pourFrom == i ? 0 : 1,
+                        child: BottleTile(
+                          key: ValueKey('bottle-$i'),
+                          index: i,
+                          layers: session.board[i],
+                          selected: _selected == i,
+                          corkVisible: _corkLanding != i,
+                          onTap: _busy ? null : () => _choose(i),
+                        ),
                       ),
                     ),
                 ],
@@ -448,7 +454,7 @@ class _GamePageState extends State<GamePage> {
                   child: IgnorePointer(
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: 1),
-                      duration: const Duration(milliseconds: 480),
+                      duration: _pourDuration,
                       builder: (context, t, child) {
                         final dx =
                             ((_pourTo! % cols) - (_pourFrom! % cols)) *
@@ -456,18 +462,20 @@ class _GamePageState extends State<GamePage> {
                         final dy =
                             ((_pourTo! ~/ cols) - (_pourFrom! ~/ cols)) *
                             (height + 20);
+                        final pose = pourPose(
+                          t,
+                          dx: dx,
+                          dy: dy,
+                          width: tileWidth,
+                          height: height,
+                        );
                         return Opacity(
-                          opacity: .85 - t * .55,
+                          opacity: .95,
                           child: Transform(
                             alignment: Alignment.topCenter,
                             transform: Matrix4.identity()
-                              ..translateByDouble(
-                                dx * t,
-                                dy * t - 22 * (1 - t),
-                                0,
-                                1,
-                              )
-                              ..rotateZ(.45 * (1 - t)),
+                              ..translateByDouble(pose.x, pose.y, 0, 1)
+                              ..rotateZ(pose.angle),
                             child: child,
                           ),
                         );

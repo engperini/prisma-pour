@@ -26,6 +26,7 @@ jobs:
           dart test/game_test.dart
           dart test/progress_store_test.dart
           dart test/leaderboard_client_test.dart
+          dart test/pour_pose_test.dart
       - name: Build Flutter Web preview
         working-directory: flutter_app
         run: flutter build web --release --base-href /prisma-pour/flutter/
@@ -68,8 +69,11 @@ jobs:
         run: |
           flutter pub get
           flutter build appbundle --release
-          jarsigner -verify -strict build/app/outputs/bundle/release/app-release.aab
-          sha256sum build/app/outputs/bundle/release/app-release.aab
+          aab=build/app/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$aab" > "$RUNNER_TEMP/jarsigner-result.txt"
+          grep -q 'jar verified' "$RUNNER_TEMP/jarsigner-result.txt"
+          keytool -printcert -jarfile "$aab" | grep -F '11:A0:48:66:AF:46:4E:39:F9:BA:C9:61:34:7B:AA:D5:02:B9:25:54:7D:6E:7C:99:00:CE:D9:57:22:B9:CB:3D'
+          sha256sum "$aab"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prisma-pour-android-aab
