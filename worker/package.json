@@ -1,0 +1,14 @@
+{
+  "name": "prisma-pour-leaderboard-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply prisma-pour-leaderboard --local",
+    "migrate:remote": "wrangler d1 migrations apply prisma-pour-leaderboard --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

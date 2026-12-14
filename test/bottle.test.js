@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PALETTE } from '../docs/logic.js';
-import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, pourPose, tiltAngle, runBoundedAnimation, POUR_TIMING } from '../docs/bottle.js';
+import { liquidRuns, bottleSvg, ghostBottleSvg, fillPlan, surfaceY, pourFrame, pourVisualGeometry, pourPose, corkLanding, tiltAngle, runBoundedAnimation, POUR_TIMING } from '../docs/bottle.js';
 
 test('adjacent equal colors render as one continuous liquid region', () => {
   assert.deepEqual(liquidRuns([0,0,1,1,1,0]), [
@@ -92,6 +92,19 @@ test('visible animation progresses and finishes without a duplicate final frame'
   frame(325); frame(650); await done;
   assert.deepEqual(frames,[.5,1]);
   assert.ok(cleared);
+});
+
+test('a completed monochrome bottle is sealed with a cork, but mixed bottles are not', () => {
+  assert.match(bottleSvg([1,1,1,1],0,PALETTE),/class="cork-cap"/);
+  assert.doesNotMatch(bottleSvg([1,1,0,1],0,PALETTE),/class="cork-cap"/);
+  assert.doesNotMatch(bottleSvg([1,1,1],0,PALETTE),/class="cork-cap"/);
+});
+
+test('falling cork lands centered over the receiving mouth', () => {
+  const target = {left:60,top:500,width:70,height:180};
+  const landing = corkLanding(target);
+  assert.equal(landing.centerX,95);
+  assert.equal(landing.top,500 - 5*180/226);
 });
 
 test('neck and shoulders use a single continuous glass silhouette', () => {

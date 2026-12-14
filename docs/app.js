@@ -1,29 +1,113 @@
-import { PALETTE, copy, move, solved, solve, difficulty } from './logic.js';
+import { CAPACITY, PALETTE, copy, move, solved, solve, difficulty } from './logic.js';
 import { modeLevels, loadProgress, saveProgress, pickMode } from './progress.js';
-import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, pourPose, runBoundedAnimation, POUR_TIMING, LAYER_HEIGHT } from './bottle.js';
+import { replayEvents, loadRun, saveRun, newRun } from './run.js';
+import { scoreLevel } from './scoring.js';
+import { createLeaderboardClient } from './leaderboard.js';
+import { LEADERBOARD_API } from './config.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, pourPose, corkLanding, runBoundedAnimation, POUR_TIMING, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
 let mode = pickMode(localStorage);
 let { level, board, moves } = loadProgress(localStorage,mode);
+let run = loadRun(localStorage,mode,level,board);
+const leaderboard = createLeaderboardClient({baseUrl:LEADERBOARD_API,storage:localStorage});
+let pendingStart = null, leaderboardSeq = 0;
 let history = [], selected = null, busy = false, soundOn = true, audio;
 try { soundOn = localStorage.getItem('prisma-pour-sound') !== 'off'; }
 catch { /* Storage may be blocked in privacy mode. */ }
-function save() { saveProgress(localStorage,mode,{level,board,moves}); }
+function save() { saveProgress(localStorage,mode,{level,board,moves}); saveRun(localStorage,mode,run); }
+function currentScore(now = Date.now()) {
+  if (!run.eligible) return null;
+  const stats = replayEvents(modeLevels(mode)[level],run.events);
+  if (!stats) return null;
+  const elapsedMs = run.startedAt ? Math.max(0,(run.endedAt || now) - run.startedAt) : 0;
+  return { elapsedMs, ...stats, points:scoreLevel({mode,level,elapsedMs,pours:stats.pours,undos:stats.undos,hints:stats.hints}) };
+}
+function refreshScore() {
+  const stats = currentScore();
+  const seconds = Math.floor((stats?.elapsedMs || 0) / 1000);
+  $('elapsed').textContent = `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`;
+  $('points').textContent = stats ? String(stats.points) : '—';
+  $('points').title = run.eligible ? 'Pontos estimados desta fase' : 'Reinicie esta fase antiga para ativar a pontuação';
+}
+function startRun() {
+  if (!run.startedAt && run.eligible) {
+    run.startedAt = Date.now(); saveRun(localStorage,mode,run);
+    if (LEADERBOARD_API && leaderboard.identity()) {
+      const targetRun = run, targetMode = mode;
+      const promise = leaderboard.start(targetMode,level).then(data => {
+        targetRun.sessionId = data.sessionId;
+        if (run === targetRun) saveRun(localStorage,targetMode,targetRun);
+      }).catch(() => {
+        if (run === targetRun) $('ranking-status').textContent = 'Não foi possível iniciar a sessão do ranking. Pontos locais continuam.';
+      });
+      pendingStart = {run:targetRun,promise};
+    }
+  }
+  refreshScore();
+}
+function recordEvent(event) {
+  if (!run.eligible) return;
+  if (run.events.length >= 299) { run.eligible = false; return; }
+  run.events.push(event);
+}
 function say(message) { el.status.textContent = message; }
+function updatePlayerUI() {
+  const player = leaderboard.identity();
+  $('player-form').hidden = !LEADERBOARD_API || Boolean(player);
+  $('ranking-refresh').hidden = !LEADERBOARD_API;
+  document.querySelector('.rank-note').hidden = !LEADERBOARD_API;
+  $('player-status').textContent = !LEADERBOARD_API
+    ? 'Ranking global ainda não conectado. A pontuação desta fase é local.'
+    : player ? `Jogando como ${player.name}. Nome exclusivo deste navegador.`
+      : 'Escolha um nome único antes de jogar para concorrer no ranking, sem senha ou cadastro.';
+}
+async function loadLeaderboard() {
+  const selectedMode = mode, seq = ++leaderboardSeq;
+  $('ranking-title').textContent = `Ranking global · ${mode === 'casual' ? 'Casual' : 'Desafio'}`;
+  $('ranking-day').textContent = '';
+  const waiting = document.createElement('li');
+  waiting.textContent = LEADERBOARD_API ? 'Carregando placar…' : 'Ranking indisponível até conectar o servidor.';
+  $('ranking-daily').replaceChildren(waiting);
+  $('ranking-record').textContent = LEADERBOARD_API ? 'Carregando recorde…' : 'Recorde indisponível até conectar o servidor.';
+  if (!LEADERBOARD_API) { $('ranking-status').textContent = 'Servidor do ranking não conectado.'; return; }
+  $('ranking-status').textContent = 'Carregando placar…';
+  try {
+    const data = await leaderboard.read(selectedMode);
+    if (seq !== leaderboardSeq || selectedMode !== mode) return;
+    $('ranking-day').textContent = data.day;
+    const items = data.daily.length ? data.daily.map(entry => {
+      const li = document.createElement('li'), points = document.createElement('span');
+      li.textContent = `${entry.name} `; points.textContent = String(entry.score);
+      li.append(points); return li;
+    }) : [Object.assign(document.createElement('li'),{textContent:'Nenhuma pontuação hoje.'})];
+    $('ranking-daily').replaceChildren(...items);
+    $('ranking-record').textContent = data.allTimeRecord
+      ? `${data.allTimeRecord.name} · ${data.allTimeRecord.score} pontos em ${data.allTimeRecord.day}`
+      : 'O primeiro recorde ainda está por vir.';
+    $('ranking-status').textContent = 'Melhor pontuação por fase, somada por jogador. Reinicia diariamente (UTC).';
+  } catch {
+    if (seq === leaderboardSeq) {
+      waiting.textContent = 'Ranking temporariamente indisponível.';
+      $('ranking-record').textContent = 'Não foi possível consultar o recorde.';
+      $('ranking-status').textContent = 'Ranking indisponível agora. Tente atualizar.';
+    }
+  }
+}
 function synth(kind) {
   if (!soundOn) return;
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
     const now = audio.currentTime;
-    const notes = kind === 'win' ? [523,659,784,1047] : kind === 'error' ? [190] : kind === 'select' ? [440] : [510,720];
+    const notes = kind === 'win' ? [523,659,784,1047] : kind === 'seal' ? [587,740,988] : kind === 'error' ? [190] : kind === 'select' ? [440] : [510,720];
     notes.forEach((freq,i) => {
       const osc = audio.createOscillator(), gain = audio.createGain();
       osc.type = kind === 'error' ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, now + i * .08);
       osc.frequency.exponentialRampToValueAtTime(freq * (kind === 'pour' ? .72 : 1.08), now + i * .08 + .18);
       gain.gain.setValueAtTime(.0001, now + i * .08);
-      gain.gain.exponentialRampToValueAtTime(kind === 'win' ? .08 : .045, now + i * .08 + .016);
+      gain.gain.exponentialRampToValueAtTime(kind === 'win' ? .08 : kind === 'seal' ? .065 : .045, now + i * .08 + .016);
       gain.gain.exponentialRampToValueAtTime(.0001, now + i * .08 + .25);
       osc.connect(gain).connect(audio.destination); osc.start(now + i * .08); osc.stop(now + i * .08 + .27);
     });
@@ -44,7 +128,7 @@ function render() {
   const spares = levels[level].filter(tube => !tube.length).length;
   $('mode-note').textContent = mode === 'desafio'
     ? `${colors} cores · ${fragments} blocos a unir · ${spares} ${spares === 1 ? 'frasco livre' : 'frascos livres'}.`
-    : 'Casual: jogue no seu ritmo, sem pressão ou cronômetro.';
+    : 'Casual: jogue no seu ritmo, sem limite de tempo.';
   el.board.style.setProperty('--columns', board.length);
   el.board.style.setProperty('--mobile-columns', board.length > 6 ? 4 : 3);
   el.board.replaceChildren(...board.map((b, index) => {
@@ -66,13 +150,41 @@ function render() {
   $('restart').disabled = busy;
   el.sound.setAttribute('aria-label', soundOn ? 'Desativar som' : 'Ativar som');
   el.soundIcon.textContent = soundOn ? '♫' : '♪̸';
+  refreshScore();
+}
+async function submitScore(targetRun,targetMode) {
+  if (!LEADERBOARD_API || !leaderboard.identity() || !targetRun.eligible) return;
+  if (pendingStart?.run === targetRun) await pendingStart.promise;
+  if (!targetRun.sessionId) {
+    if (run === targetRun) $('win-copy').textContent += ' · Não enviado: sessão indisponível.';
+    return;
+  }
+  try {
+    const result = await leaderboard.finish(targetRun.sessionId,targetRun.events);
+    if (run === targetRun && mode === targetMode) {
+      $('win-copy').textContent = `${result.score} pontos no ranking · ${result.pours} despejos · ${Math.floor(result.elapsedMs / 1000)} s.`;
+      void loadLeaderboard();
+    }
+  } catch (error) {
+    if (run === targetRun) $('win-copy').textContent += ` · Não enviado: ${error.message}`;
+  }
 }
 function finish() {
+  const newlySolved = run.eligible && !run.endedAt;
+  if (newlySolved) { run.endedAt = Date.now(); save(); refreshScore(); }
   synth('win');
-  $('win-copy').textContent = `Desafio ${level + 1} resolvido em ${moves} ${moves === 1 ? 'movimento' : 'movimentos'}.`;
+  const score = currentScore();
+  $('win-copy').textContent = score
+    ? `Desafio ${level + 1} resolvido em ${moves} movimentos · ${score.points} pontos locais.`
+    : 'Fase concluída. Reinicie para pontuar em uma nova partida.';
   $('win-title').textContent = level === modeLevels(mode).length - 1 ? 'Você dominou as cores.' : 'Tudo em seu lugar.';
   el.next.textContent = level === modeLevels(mode).length - 1 ? 'Jogar de novo ↻' : 'Próximo desafio →';
   el.win.hidden = false; el.next.focus();
+  if (newlySolved) {
+    if (!leaderboard.identity() && LEADERBOARD_API) $('win-copy').textContent += ' · Salve um nome antes da próxima partida para concorrer.';
+    else if (leaderboard.identity() && !run.sessionId && pendingStart?.run !== run) $('win-copy').textContent += ' · Salve o nome antes de começar e reinicie para concorrer.';
+    else void submitScore(run,mode);
+  }
 }
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 async function animatePour(from, to, color, amount) {
@@ -125,11 +237,29 @@ async function animatePour(from, to, color, amount) {
   el.stream.classList.remove('active'); inside.remove();
   await delay(POUR_TIMING.returnDelay); ghost.remove(); a.style.visibility = ''; b.classList.remove('is-receiving');
 }
+async function animateCork(index) {
+  const target = el.board.querySelector(`[data-index="${index}"]`);
+  if (!target || matchMedia('(prefers-reduced-motion: reduce)').matches) { synth('seal'); return; }
+  const { centerX, top } = corkLanding(target.getBoundingClientRect());
+  const cork = document.createElement('span');
+  cork.className = 'cork-flight';
+  cork.style.left = `${centerX - 12}px`;
+  cork.style.top = `${top}px`;
+  cork.setAttribute('aria-hidden','true');
+  document.body.append(cork);
+  cork.animate([
+    { transform:'translateY(-75px) rotate(-16deg)', opacity:0 },
+    { transform:'translateY(-30px) rotate(7deg)', opacity:1, offset:.6 },
+    { transform:'translateY(0) rotate(0deg)', opacity:1 },
+  ], { duration:550, easing:'cubic-bezier(.24,.72,.4,1.08)', fill:'forwards' });
+  await delay(550); synth('seal');
+  await delay(140); cork.remove();
+}
 async function choose(index) {
   if (busy || !el.win.hidden) return;
   if (selected === null) {
     if (!board[index].length) { say('Escolha primeiro um frasco com líquido.'); synth('error'); return; }
-    selected = index; render(); synth('select'); say(`Frasco ${index + 1} selecionado. Escolha o destino.`); return;
+    startRun(); selected = index; render(); synth('select'); say(`Frasco ${index + 1} selecionado. Escolha o destino.`); return;
   }
   if (selected === index) { selected = null; render(); say('Seleção cancelada.'); return; }
   const result = move(board, selected, index);
@@ -139,13 +269,17 @@ async function choose(index) {
     return;
   }
   busy = true; render();
-  await animatePour(selected, index, result.color, result.amount);
-  history.push(copy(board)); board = result.board; selected = null; moves++; busy = false; save(); render();
+  const completed = result.board[index].length === CAPACITY && result.board[index].every(c => c === result.color);
+  const from = selected;
+  await animatePour(from, index, result.color, result.amount);
+  if (completed) await animateCork(index);
+  history.push(copy(board)); board = result.board; selected = null; moves++; busy = false;
+  recordEvent({type:'move',from,to:index}); save(); render();
   if (solved(board)) { say('Desafio resolvido!'); finish(); }
   else say(`${result.amount} ${result.amount === 1 ? 'camada transferida' : 'camadas transferidas'}. Continue!`);
 }
-function restart() { if (busy) return; board = copy(modeLevels(mode)[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Nível reiniciado.'); }
-$('undo').addEventListener('click', () => { if (busy || !history.length) return; board = history.pop(); moves = Math.max(0,moves - 1); selected = null; save(); render(); say('Último movimento desfeito.'); });
+function restart() { if (busy) return; board = copy(modeLevels(mode)[level]); run = newRun(level); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Nível reiniciado.'); }
+$('undo').addEventListener('click', () => { if (busy || !history.length) return; board = history.pop(); moves = Math.max(0,moves - 1); selected = null; recordEvent({type:'undo'}); save(); render(); say('Último movimento desfeito. A pontuação foi reduzida.'); });
 $('restart').addEventListener('click', restart);
 $('hint').addEventListener('click', () => {
   if (busy || solved(board)) return;
@@ -153,6 +287,7 @@ $('hint').addEventListener('click', () => {
   setTimeout(() => {
     const hint = solve(board);
     if (!hint) { say('Não achei um caminho rápido. Desfaça ou reinicie.'); return; }
+    startRun(); recordEvent({type:'hint'}); save(); refreshScore();
     const [a,b] = hint[0]; selected = a; render();
     [a,b].forEach(i => el.board.querySelector(`[data-index="${i}"]`)?.classList.add('is-hint'));
     say(`Dica: despeje do frasco ${a + 1} no ${b + 1}.`); synth('select');
@@ -164,14 +299,32 @@ function selectMode(next) {
   save(); mode = next;
   try { localStorage.setItem('prisma-pour-mode',mode); } catch {}
   ({ level, board, moves } = loadProgress(localStorage,mode));
+  run = loadRun(localStorage,mode,level,board);
   history = []; selected = null; el.win.hidden = true;
-  render();
+  render(); void loadLeaderboard();
   if (solved(board)) finish();
   else say(mode === 'desafio' ? 'Desafio crescente: cores e blocos misturados aumentam a cada fase.' : 'Modo casual: jogue no seu ritmo.');
 }
 $('mode-casual').addEventListener('click', () => selectMode('casual'));
 $('mode-desafio').addEventListener('click', () => selectMode('desafio'));
-el.next.addEventListener('click', () => { const levels = modeLevels(mode); level = (level + 1) % levels.length; board = copy(levels[level]); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Novo desafio. Boa sorte!'); el.board.querySelector('button')?.focus(); });
+$('ranking-refresh').addEventListener('click', () => void loadLeaderboard());
+$('player-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('player-form').querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const name = $('player-name').value.trim();
+    await leaderboard.register(name);
+    updatePlayerUI();
+    $('ranking-status').textContent = run.startedAt
+      ? 'Nome salvo. Reinicie esta fase para participar do ranking.'
+      : 'Nome salvo. A próxima fase concluída poderá entrar no ranking.';
+  } catch (error) {
+    $('player-status').textContent = error.message.includes('reserved') ? 'Este nome já está em uso. Escolha outro.' : `Não foi possível salvar o nome: ${error.message}`;
+  } finally { button.disabled = false; }
+});
+el.next.addEventListener('click', () => { const levels = modeLevels(mode); level = (level + 1) % levels.length; board = copy(levels[level]); run = newRun(level); history = []; moves = 0; selected = null; el.win.hidden = true; save(); render(); say('Novo desafio. Boa sorte!'); el.board.querySelector('button')?.focus(); });
 document.addEventListener('keydown', e => { if (e.target instanceof HTMLElement && ['INPUT','TEXTAREA'].includes(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z') $('undo').click(); else if (k === 'h') $('hint').click(); else if (k === 'r') $('restart').click(); else if (k === 'escape' && selected !== null) { selected = null; render(); say('Seleção cancelada.'); } else if (/^[1-9]$/.test(k) && !e.repeat && Number(k) <= board.length) choose(Number(k)-1); });
-render(); if (solved(board)) finish();
-window.__prisma = { snapshot: () => ({ mode, level, board: copy(board), moves, selected, busy }) };
+updatePlayerUI(); render(); void loadLeaderboard(); if (solved(board)) finish();
+setInterval(refreshScore,1000);
+window.__prisma = { snapshot: () => ({ mode, level, board: copy(board), moves, selected, busy, run: { ...run, events:[...run.events] }, points:currentScore()?.points ?? null }) };

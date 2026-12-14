@@ -94,6 +94,10 @@ export function pourVisualGeometry(source, target, viewportWidth = 390) {
   return { startX: pose.lipX, startY: pose.lipY, endX: pose.lipX, endY, length: endY - pose.lipY, angle: 0 };
 }
 
+export function corkLanding(target) {
+  return { centerX: target.left + target.width / 2, top: target.top - 5 * target.height / 226 };
+}
+
 export function ghostBottleSvg(bottle, index, palette) {
   return bottleSvg(bottle, `ghost-${index}`, palette);
 }
@@ -117,5 +121,6 @@ export function bottleSvg(bottle, index, palette) {
     <path d="M29 8 V27 M57 8 V27" fill="none" stroke="#d7f0e7" stroke-opacity=".60" stroke-width="2"/>
     <ellipse class="bottle-rim" cx="43" cy="8" rx="15" ry="5" fill="#233c43" stroke="#d5efe7" stroke-opacity=".8" stroke-width="2"/>
     <ellipse cx="43" cy="8" rx="12" ry="2.5" fill="#102931" opacity=".78"/>
+    ${bottle.length === CAPACITY && bottle.every(c => c === bottle[0]) ? `<g class="cork-cap"><path d="M31 -5 Q43 -8 55 -5 L53 8 Q43 12 33 8 Z" fill="#bd895b" stroke="#f3c493" stroke-width="1.5"/><ellipse cx="43" cy="-5" rx="12" ry="3.5" fill="#e5b987"/><path d="M36 -1 V6 M48 -2 V6" stroke="#8c5d3e" stroke-opacity=".5"/></g>` : ''}
   </svg>`;
 }
