@@ -5,5 +5,5 @@ compatibility_date = "2025-04-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "prisma-pour-leaderboard"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "896a93df-56c9-4ead-ad54-e5f0e50817a6"
 migrations_dir = "migrations"

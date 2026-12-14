@@ -10,7 +10,7 @@ Jogo original de ordenar líquidos coloridos. Toque em dois frascos para transfe
 - Animação de transferência, rolha que cai e tampa o frasco completo com um som próprio, efeitos sintetizados com Web Audio e opção de silenciar.
 - Pontuação por movimentos e tempo, com penalidades ao desfazer e pedir dica; relógio começa na primeira ação e para na solução.
 - Desfazer, reiniciar, progresso separado para cada modo salvo no navegador e navegação por teclado (`1`–`9` para frascos; `Z`, `H`, `R`).
-- Ranking global opcional em Cloudflare Worker + D1: nome único sem cadastro ligado a uma instalação do navegador, top 10 diário por modo (soma do melhor resultado de cada fase) e recorde histórico de um único dia preservado. Enquanto o servidor não estiver conectado, a interface mostra explicitamente que só os pontos locais estão disponíveis.
+- Ranking global em Cloudflare Worker + D1: nome único sem cadastro ligado a uma instalação do navegador, top 10 diário por modo (soma do melhor resultado de cada fase) e recorde histórico de um único dia preservado. Se o servidor estiver indisponível, a interface avisa e os pontos locais continuam funcionando.
 - Interface responsiva, rótulos acessíveis e opção de movimento reduzido.
 - Sem dependências de JavaScript ou APIs pagas para o jogo local. Com o ranking ativado, o servidor guarda nome, hash do identificador local, placares e horários; perder os dados do navegador impede recuperar o nome reservado sem um mecanismo de recuperação.
 
@@ -21,7 +21,7 @@ npm test
 npm run serve
 ```
 
-Abra `http://localhost:8765/`. Para hospedar no GitHub Pages, configure **Settings → Pages → Deploy from a branch → main → /docs**. No computador local, `docs/config.js` aponta para `http://localhost:8787`; para testar o ranking, execute `cd worker && npm ci && npm run migrate:local && npm run dev -- --port 8787` em outro terminal. Consulte [`worker/README.md`](worker/README.md) para criar o D1 e implantar o Worker. **Só depois de verificar a URL HTTPS e o banco remoto**, substitua o valor vazio de produção em `docs/config.js` pela URL do Worker e publique novamente. Sem esse passo, o site público exibe corretamente o ranking como indisponível.
+Abra `http://localhost:8765/`. Para hospedar no GitHub Pages, configure **Settings → Pages → Deploy from a branch → main → /docs**. O ranking público usa `https://prisma-pour-leaderboard.engperini-prisma-pour.workers.dev`, definido em `docs/config.js`, e D1 `prisma-pour-leaderboard` (ID em `worker/wrangler.toml`). Para testar localmente, execute `cd worker && npm ci && npm run migrate:local && npm run dev -- --port 8787` em outro terminal. Consulte [`worker/README.md`](worker/README.md) para operações e migrações futuras. Não altere a URL pública antes de validar a nova implantação.
 
 ## Origem e direitos
 

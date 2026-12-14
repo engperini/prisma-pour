@@ -35,6 +35,15 @@ test('both modes expose a named daily ranking and all-time record', () => {
   assert.match(app,/loadLeaderboard\(/);
 });
 
+test('published origin points to the verified HTTPS D1 Worker', async () => {
+  const previous = globalThis.location;
+  try {
+    globalThis.location = {hostname:'engperini.github.io'};
+    const {LEADERBOARD_API} = await import(`../docs/config.js?verified=${Date.now()}`);
+    assert.equal(LEADERBOARD_API,'https://prisma-pour-leaderboard.engperini-prisma-pour.workers.dev');
+  } finally { if (previous === undefined) delete globalThis.location; else globalThis.location = previous; }
+});
+
 test('the published game imports its nonempty logic module at a fresh path', () => {
   const app = readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
   const bottle = readFileSync(new URL('../docs/bottle.js', import.meta.url), 'utf8');

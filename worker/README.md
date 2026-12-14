@@ -14,15 +14,15 @@ npm run dev -- --local --port 8787
 curl 'http://127.0.0.1:8787/v1/leaderboard?mode=casual'
 ```
 
-`npm test` uses a real in-memory SQLite database (`node:sqlite`) with a small D1 API adapter and applies `migrations/0001_init.sql`. Wrangler's local D1 persists under ignored `.wrangler/`. The placeholder `database_id` works for **local** Wrangler execution but must be replaced for remote operations.
+`npm test` uses a real in-memory SQLite database (`node:sqlite`) with a small D1 API adapter and applies `migrations/0001_init.sql`. Wrangler's local D1 persists under ignored `.wrangler/`; `wrangler.toml` contains the production D1 ID, but local and remote data remain separate.
 
-## Cloudflare setup (not performed here)
+## Production deployment
 
-1. Authenticate Wrangler in your own environment (`npx wrangler login` or appropriate CI API token).
-2. Create a D1 database: `npx wrangler d1 create prisma-pour-leaderboard`.
-3. Copy the returned **actual** `database_id` into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`). Do not use the placeholder for remote migrations/deployment.
-4. Run `npm run migrate:remote`, then `npx wrangler deploy`. Configure the Pages frontend with the resulting Worker URL separately; this implementation does not modify `docs/`.
-5. Add Cloudflare WAF/rate-limiting rules for registration and session creation; the code limits payloads (32 KiB), events (500), active sessions (10 per owner), session lifetime (2 hours), and implausibly fast finishes but is not a global IP rate limiter.
+Cloudflare account `5dfeafdfd51c63b0b0b198757c58cd87` contains D1 `prisma-pour-leaderboard` (`896a93df-56c9-4ead-ad54-e5f0e50817a6`). Migration `0001_init.sql` was applied remotely through the Cloudflare API and recorded in `d1_migrations`. A bundled version of `src/index.js` was uploaded with the `DB` binding, then verified at `https://prisma-pour-leaderboard.engperini-prisma-pour.workers.dev/v1/leaderboard?mode=casual`. A real test round was registered, completed, read back from D1 and removed; production rankings started empty. `docs/config.js` points the public frontend to this Worker.
+
+For later changes, authenticate Wrangler against **this account** (`npx wrangler login` or a scoped CI token), then run `npm run migrate:remote` for any **new** migrations and `npx wrangler deploy`. Never reapply `0001_init.sql` manually. Test the HTTPS endpoint and GitHub Pages frontend after deploying. Do not commit credentials.
+
+The current API limits payloads (32 KiB), events (500), active sessions (10 per owner), session lifetime (2 hours), and implausibly fast finishes. Add Cloudflare WAF/rate-limiting rules if abusive traffic appears; this Worker has no global IP rate limiter. Deploying it did **not** activate a paid subscription. On the Workers Free plan, exceeding D1 free limits causes requests to fail until reset, not an automatic upgrade.
 
 Cloudflare references: [D1 bindings and Worker API](https://developers.cloudflare.com/d1/worker-api/d1-database/), [prepared statements](https://developers.cloudflare.com/d1/worker-api/prepared-statements/), [D1 migrations](https://developers.cloudflare.com/d1/platform/migrations/), [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/).
 
