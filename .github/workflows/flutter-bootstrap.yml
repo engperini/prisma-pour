@@ -1,5 +1,7 @@
 name: Bootstrap Flutter project
 on:
+  push:
+    branches: [feat/flutter-web-android]
   workflow_dispatch:
 permissions:
   contents: read
