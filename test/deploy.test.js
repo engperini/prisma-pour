@@ -18,6 +18,11 @@ test('a completed pour triggers the falling cork and a separate fill sound', () 
   assert.match(app,/synth\('seal'\)/);
 });
 
+test('the game commits the moved liquid before animating the cork', () => {
+  const app = readFileSync(new URL('../docs/app.js', import.meta.url),'utf8');
+  assert.match(app,/await settlePour\(/);
+});
+
 test('the page displays a live time and score rather than only moves', () => {
   const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
   const app=readFileSync(new URL('../docs/app.js',import.meta.url),'utf8');

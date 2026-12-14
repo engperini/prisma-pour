@@ -36,6 +36,12 @@ export function pourFrame(plan, progress) {
   };
 }
 
+export async function settlePour(pour, commit, seal) {
+  await pour();
+  commit();
+  if (seal) await seal();
+}
+
 export function runBoundedAnimation(duration, draw, options = {}) {
   const now = options.now || (() => performance.now());
   const requestFrame = options.requestFrame || (cb => requestAnimationFrame(cb));

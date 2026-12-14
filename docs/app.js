@@ -4,7 +4,7 @@ import { replayEvents, loadRun, saveRun, newRun } from './run.js';
 import { scoreLevel } from './scoring.js';
 import { createLeaderboardClient } from './leaderboard.js';
 import { LEADERBOARD_API } from './config.js';
-import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, pourPose, corkLanding, runBoundedAnimation, POUR_TIMING, LAYER_HEIGHT } from './bottle.js';
+import { bottleSvg, ghostBottleSvg, fillPlan, pourFrame, pourVisualGeometry, pourPose, corkLanding, runBoundedAnimation, settlePour, POUR_TIMING, LAYER_HEIGHT } from './bottle.js';
 const $ = id => document.getElementById(id);
 const el = { board: $('board'), status: $('status'), moves: $('moves'), level: $('level-display'), progress: $('progress-fill'), win: $('win'), next: $('next'), sound: $('sound'), soundIcon: $('sound-icon'), stream: $('stream') };
 let mode = pickMode(localStorage);
@@ -240,6 +240,9 @@ async function animatePour(from, to, color, amount) {
 async function animateCork(index) {
   const target = el.board.querySelector(`[data-index="${index}"]`);
   if (!target || matchMedia('(prefers-reduced-motion: reduce)').matches) { synth('seal'); return; }
+  // The finished bottle is already rendered; reveal its permanent cap only after landing.
+  const cap = target.querySelector('.cork-cap');
+  if (cap) cap.style.visibility = 'hidden';
   const { centerX, top } = corkLanding(target.getBoundingClientRect());
   const cork = document.createElement('span');
   cork.className = 'cork-flight';
@@ -254,6 +257,7 @@ async function animateCork(index) {
   ], { duration:550, easing:'cubic-bezier(.24,.72,.4,1.08)', fill:'forwards' });
   await delay(550); synth('seal');
   await delay(140); cork.remove();
+  if (cap) cap.style.visibility = '';
 }
 async function choose(index) {
   if (busy || !el.win.hidden) return;
@@ -271,10 +275,15 @@ async function choose(index) {
   busy = true; render();
   const completed = result.board[index].length === CAPACITY && result.board[index].every(c => c === result.color);
   const from = selected;
-  await animatePour(from, index, result.color, result.amount);
-  if (completed) await animateCork(index);
-  history.push(copy(board)); board = result.board; selected = null; moves++; busy = false;
-  recordEvent({type:'move',from,to:index}); save(); render();
+  await settlePour(
+    () => animatePour(from, index, result.color, result.amount),
+    () => {
+      history.push(copy(board)); board = result.board; selected = null; moves++;
+      recordEvent({type:'move',from,to:index}); save(); render();
+    },
+    completed ? () => animateCork(index) : null,
+  );
+  busy = false; render();
   if (solved(board)) { say('Desafio resolvido!'); finish(); }
   else say(`${result.amount} ${result.amount === 1 ? 'camada transferida' : 'camadas transferidas'}. Continue!`);
 }

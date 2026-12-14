@@ -94,6 +94,23 @@ test('visible animation progresses and finishes without a duplicate final frame'
   assert.ok(cleared);
 });
 
+test('source liquid is committed before the cork falls on a newly filled target', async () => {
+  const { settlePour } = await import('../docs/bottle.js');
+  assert.equal(typeof settlePour, 'function');
+  let source = [2], target = [2,2,2];
+  const steps = [];
+  await settlePour(
+    async () => { steps.push('pour'); },
+    () => { source = []; target = [2,2,2,2]; steps.push('commit'); },
+    async () => {
+      assert.deepEqual(source, []);
+      assert.deepEqual(target, [2,2,2,2]);
+      steps.push('cork');
+    },
+  );
+  assert.deepEqual(steps, ['pour','commit','cork']);
+});
+
 test('a completed monochrome bottle is sealed with a cork, but mixed bottles are not', () => {
   assert.match(bottleSvg([1,1,1,1],0,PALETTE),/class="cork-cap"/);
   assert.doesNotMatch(bottleSvg([1,1,0,1],0,PALETTE),/class="cork-cap"/);
