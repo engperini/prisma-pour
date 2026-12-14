@@ -40,6 +40,28 @@ test('both modes expose a named daily ranking and all-time record', () => {
   assert.match(app,/loadLeaderboard\(/);
 });
 
+test('players can find and choose each ranking without switching the game', () => {
+  const html=readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
+  assert.match(html,/href="#ranking"/);
+  assert.match(html,/<section class="ranking" id="ranking"/);
+  assert.match(html,/id="ranking-casual"/);
+  assert.match(html,/id="ranking-desafio"/);
+  assert.match(html,/<h4>Recorde<\/h4>/);
+  assert.match(html,/<details class="rank-note"/);
+});
+
+test('the game mode hint stays short and player-facing', () => {
+  const app=readFileSync(new URL('../docs/app.js',import.meta.url),'utf8');
+  assert.match(app,/Fases cada vez mais difíceis\./);
+  assert.doesNotMatch(app,/blocos a unir/);
+  assert.doesNotMatch(app,/Desafio crescente: cores e blocos/);
+});
+
+test('an empty ranking has no numbered placeholder', () => {
+  const app=readFileSync(new URL('../docs/app.js',import.meta.url),'utf8');
+  assert.match(app,/classList\.toggle\('is-empty',!data\.daily\.length\)/);
+});
+
 test('published origin points to the verified HTTPS D1 Worker', async () => {
   const previous = globalThis.location;
   try {

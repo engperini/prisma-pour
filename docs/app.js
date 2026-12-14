@@ -1,4 +1,4 @@
-import { CAPACITY, PALETTE, copy, move, solved, solve, difficulty } from './logic.js';
+import { CAPACITY, PALETTE, copy, move, solved, solve } from './logic.js';
 import { modeLevels, loadProgress, saveProgress, pickMode } from './progress.js';
 import { replayEvents, loadRun, saveRun, newRun } from './run.js';
 import { scoreLevel } from './scoring.js';
@@ -11,7 +11,7 @@ let mode = pickMode(localStorage);
 let { level, board, moves } = loadProgress(localStorage,mode);
 let run = loadRun(localStorage,mode,level,board);
 const leaderboard = createLeaderboardClient({baseUrl:LEADERBOARD_API,storage:localStorage});
-let pendingStart = null, leaderboardSeq = 0;
+let pendingStart = null, leaderboardSeq = 0, rankingMode = mode;
 let history = [], selected = null, busy = false, soundOn = true, audio;
 try { soundOn = localStorage.getItem('prisma-pour-sound') !== 'off'; }
 catch { /* Storage may be blocked in privacy mode. */ }
@@ -58,34 +58,38 @@ function updatePlayerUI() {
   $('ranking-refresh').hidden = !LEADERBOARD_API;
   document.querySelector('.rank-note').hidden = !LEADERBOARD_API;
   $('player-status').textContent = !LEADERBOARD_API
-    ? 'Ranking global ainda não conectado. A pontuação desta fase é local.'
-    : player ? `Jogando como ${player.name}. Nome exclusivo deste navegador.`
-      : 'Escolha um nome único antes de jogar para concorrer no ranking, sem senha ou cadastro.';
+    ? 'Ranking indisponível agora. Seus pontos continuam no jogo.'
+    : player ? `Jogando como ${player.name}`
+      : 'Escolha um nome para participar.';
 }
 async function loadLeaderboard() {
-  const selectedMode = mode, seq = ++leaderboardSeq;
-  $('ranking-title').textContent = `Ranking global · ${mode === 'casual' ? 'Casual' : 'Desafio'}`;
+  const selectedMode = rankingMode, seq = ++leaderboardSeq;
+  for (const option of ['casual','desafio']) {
+    $(`ranking-${option}`).setAttribute('aria-pressed',String(selectedMode === option));
+  }
   $('ranking-day').textContent = '';
   const waiting = document.createElement('li');
   waiting.textContent = LEADERBOARD_API ? 'Carregando placar…' : 'Ranking indisponível até conectar o servidor.';
+  $('ranking-daily').classList.remove('is-empty');
   $('ranking-daily').replaceChildren(waiting);
   $('ranking-record').textContent = LEADERBOARD_API ? 'Carregando recorde…' : 'Recorde indisponível até conectar o servidor.';
   if (!LEADERBOARD_API) { $('ranking-status').textContent = 'Servidor do ranking não conectado.'; return; }
   $('ranking-status').textContent = 'Carregando placar…';
   try {
     const data = await leaderboard.read(selectedMode);
-    if (seq !== leaderboardSeq || selectedMode !== mode) return;
-    $('ranking-day').textContent = data.day;
+    if (seq !== leaderboardSeq || selectedMode !== rankingMode) return;
+    $('ranking-day').textContent = new Date(`${data.day}T00:00:00Z`).toLocaleDateString('pt-BR',{timeZone:'UTC'});
     const items = data.daily.length ? data.daily.map(entry => {
       const li = document.createElement('li'), points = document.createElement('span');
       li.textContent = `${entry.name} `; points.textContent = String(entry.score);
       li.append(points); return li;
-    }) : [Object.assign(document.createElement('li'),{textContent:'Nenhuma pontuação hoje.'})];
+    }) : [Object.assign(document.createElement('li'),{textContent:'Ninguém pontuou hoje.'})];
+    $('ranking-daily').classList.toggle('is-empty',!data.daily.length);
     $('ranking-daily').replaceChildren(...items);
     $('ranking-record').textContent = data.allTimeRecord
-      ? `${data.allTimeRecord.name} · ${data.allTimeRecord.score} pontos em ${data.allTimeRecord.day}`
-      : 'O primeiro recorde ainda está por vir.';
-    $('ranking-status').textContent = 'Melhor pontuação por fase, somada por jogador. Reinicia diariamente (UTC).';
+      ? `${data.allTimeRecord.name} · ${data.allTimeRecord.score} pontos · ${new Date(`${data.allTimeRecord.day}T00:00:00Z`).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`
+      : 'Ainda não há recorde.';
+    $('ranking-status').textContent = '';
   } catch {
     if (seq === leaderboardSeq) {
       waiting.textContent = 'Ranking temporariamente indisponível.';
@@ -124,11 +128,9 @@ function render() {
     button.classList.toggle('is-active',mode === option);
     button.disabled = busy;
   }
-  const { colors, fragments } = difficulty(levels[level]);
-  const spares = levels[level].filter(tube => !tube.length).length;
   $('mode-note').textContent = mode === 'desafio'
-    ? `${colors} cores · ${fragments} blocos a unir · ${spares} ${spares === 1 ? 'frasco livre' : 'frascos livres'}.`
-    : 'Casual: jogue no seu ritmo, sem limite de tempo.';
+    ? 'Fases cada vez mais difíceis.'
+    : 'Jogue no seu ritmo.';
   el.board.style.setProperty('--columns', board.length);
   el.board.style.setProperty('--mobile-columns', board.length > 6 ? 4 : 3);
   el.board.replaceChildren(...board.map((b, index) => {
@@ -305,17 +307,19 @@ $('hint').addEventListener('click', () => {
 el.sound.addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('prisma-pour-sound',soundOn ? 'on':'off'); } catch {} render(); if (soundOn) synth('select'); });
 function selectMode(next) {
   if (busy || mode === next) return;
-  save(); mode = next;
+  save(); mode = next; rankingMode = next;
   try { localStorage.setItem('prisma-pour-mode',mode); } catch {}
   ({ level, board, moves } = loadProgress(localStorage,mode));
   run = loadRun(localStorage,mode,level,board);
   history = []; selected = null; el.win.hidden = true;
   render(); void loadLeaderboard();
   if (solved(board)) finish();
-  else say(mode === 'desafio' ? 'Desafio crescente: cores e blocos misturados aumentam a cada fase.' : 'Modo casual: jogue no seu ritmo.');
+  else say(mode === 'desafio' ? 'Modo Desafio.' : 'Modo Casual.');
 }
 $('mode-casual').addEventListener('click', () => selectMode('casual'));
 $('mode-desafio').addEventListener('click', () => selectMode('desafio'));
+$('ranking-casual').addEventListener('click', () => { rankingMode = 'casual'; void loadLeaderboard(); });
+$('ranking-desafio').addEventListener('click', () => { rankingMode = 'desafio'; void loadLeaderboard(); });
 $('ranking-refresh').addEventListener('click', () => void loadLeaderboard());
 $('player-form').addEventListener('submit', async event => {
   event.preventDefault();

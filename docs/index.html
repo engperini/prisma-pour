@@ -26,7 +26,7 @@
         <button id="mode-desafio" class="mode-choice" type="button" aria-pressed="false">Desafio crescente</button>
       </div>
       <p class="mode-note" id="mode-note">Casual · sem limite de tempo.</p>
-      <div class="scorebar" aria-label="Pontuação desta fase"><span>Tempo <strong id="elapsed">00:00</strong></span><span>Pontos <strong id="points">—</strong></span></div>
+      <div class="scorebar" aria-label="Pontuação desta fase"><span>Tempo <strong id="elapsed">00:00</strong></span><span>Pontos <strong id="points">—</strong></span><a href="#ranking" class="ranking-jump">Ver ranking ↓</a></div>
       <div class="intro"><h2 id="headline">Faça as cores se encontrarem.</h2><p id="subtitle">Toque em um frasco e depois em outro para transferir a cor.</p></div>
       <div class="board-wrap"><div class="board" id="board" role="group" aria-label="Frascos do jogo"></div><div id="stream" class="stream" aria-hidden="true"></div></div>
       <div class="status-row"><span class="status-dot" aria-hidden="true"></span><span id="status" role="status" aria-live="polite">Cada frasco comporta quatro camadas.</span></div>
@@ -35,13 +35,17 @@
         <button id="hint" class="action primary" title="Dica (H)"><span aria-hidden="true">✦</span> Dica</button>
         <button id="restart" class="action secondary" title="Reiniciar (R)"><span aria-hidden="true">↻</span> Reiniciar</button>
       </div>
-      <section class="ranking" aria-labelledby="ranking-title">
-        <div class="ranking-head"><h3 id="ranking-title">Ranking global · Casual</h3><button id="ranking-refresh" type="button" class="rank-refresh">Atualizar ↻</button></div>
-        <p id="player-status" class="rank-info">Escolha um nome único para pontuar no ranking. Sem senha ou cadastro.</p>
+      <section class="ranking" id="ranking" aria-labelledby="ranking-title">
+        <div class="ranking-head"><h3 id="ranking-title">Ranking</h3><button id="ranking-refresh" type="button" class="rank-refresh">Atualizar ↻</button></div>
+        <div class="ranking-tabs" role="group" aria-label="Escolha o ranking">
+          <button id="ranking-casual" type="button" aria-pressed="true">Casual</button>
+          <button id="ranking-desafio" type="button" aria-pressed="false">Desafio</button>
+        </div>
+        <p id="player-status" class="rank-info">Escolha um nome para participar.</p>
         <form id="player-form" class="player-form"><label for="player-name">Seu nome</label><input id="player-name" name="name" type="text" autocomplete="nickname" minlength="2" maxlength="24" pattern="[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9 _-]{1,23}" required placeholder="Ex.: Arthur"><button type="submit" class="action primary">Salvar nome</button></form>
-        <p class="rank-note">O nome fica ligado a este navegador; limpar os dados impede recuperá-lo. Ranking diário em UTC; o recorde histórico não zera.</p>
-        <p id="ranking-status" class="rank-info" role="status">Conectando ao ranking…</p>
-        <div class="rank-panels"><div><h4>Hoje <small id="ranking-day"></small></h4><ol id="ranking-daily"><li>Aguardando placar…</li></ol></div><div><h4>Recorde de todos os dias</h4><p id="ranking-record">Aguardando placar…</p></div></div>
+        <details class="rank-note"><summary>Como funciona?</summary><p>Sem conta: o nome fica neste navegador. Se apagar os dados, não poderá recuperá-lo. O placar recomeça a cada dia (UTC), mas o recorde permanece.</p></details>
+        <p id="ranking-status" class="rank-info" role="status">Carregando…</p>
+        <div class="rank-panels"><div><h4>Hoje <small id="ranking-day"></small></h4><ol id="ranking-daily"><li>Carregando…</li></ol></div><div><h4>Recorde</h4><p id="ranking-record">Carregando…</p></div></div>
       </section>
     </section>
     <footer><span>Feito para pensar, sem pressa.</span><span>TOQUE · DESPEJE · RESOLVA</span></footer>
