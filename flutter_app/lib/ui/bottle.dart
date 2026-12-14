@@ -121,6 +121,37 @@ class BottlePainter extends CustomPainter {
       !listEqualsLayers(layers, oldDelegate.layers);
 }
 
+/// A short colored stream between the horizontal bottle and the receiving rim.
+class PourStreamPainter extends CustomPainter {
+  const PourStreamPainter({
+    required this.start,
+    required this.end,
+    required this.color,
+    required this.visible,
+  });
+  final Offset start, end;
+  final Color color;
+  final bool visible;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!visible) return;
+    final stroke = Paint()
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: .9);
+    canvas.drawLine(start, end, stroke);
+    canvas.drawCircle(end, 5, Paint()..color = color.withValues(alpha: .65));
+  }
+
+  @override
+  bool shouldRepaint(covariant PourStreamPainter oldDelegate) =>
+      start != oldDelegate.start ||
+      end != oldDelegate.end ||
+      color != oldDelegate.color ||
+      visible != oldDelegate.visible;
+}
+
 bool listEqualsLayers(List<int> a, List<int> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {

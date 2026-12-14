@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -422,6 +423,7 @@ class _GamePageState extends State<GamePage> {
           final height = wide ? 208.0 : 170.0;
           final tileWidth = (constraints.maxWidth - (cols - 1) * 6) / cols;
           return Stack(
+            clipBehavior: Clip.none,
             children: [
               Wrap(
                 spacing: 6,
@@ -446,46 +448,74 @@ class _GamePageState extends State<GamePage> {
                 ],
               ),
               if (_pourFrom != null && _pourTo != null)
-                Positioned(
-                  left: (_pourFrom! % cols) * (tileWidth + 6),
-                  top: (_pourFrom! ~/ cols) * (height + 20),
-                  width: tileWidth,
-                  height: height,
+                Positioned.fill(
                   child: IgnorePointer(
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: 1),
                       duration: _pourDuration,
+                      curve: Curves.easeInOut,
                       builder: (context, t, child) {
-                        final dx =
-                            ((_pourTo! % cols) - (_pourFrom! % cols)) *
-                            (tileWidth + 6);
-                        final dy =
-                            ((_pourTo! ~/ cols) - (_pourFrom! ~/ cols)) *
-                            (height + 20);
+                        final sourceX = (_pourFrom! % cols) * (tileWidth + 6);
+                        final sourceY = (_pourFrom! ~/ cols) * (height + 20);
+                        final targetX = (_pourTo! % cols) * (tileWidth + 6);
+                        final targetY = (_pourTo! ~/ cols) * (height + 20);
                         final pose = pourPose(
                           t,
-                          dx: dx,
-                          dy: dy,
+                          dx: targetX - sourceX,
+                          dy: targetY - sourceY,
                           width: tileWidth,
                           height: height,
                         );
-                        return Opacity(
-                          opacity: .95,
-                          child: Transform(
-                            alignment: Alignment.topCenter,
-                            transform: Matrix4.identity()
-                              ..translateByDouble(pose.x, pose.y, 0, 1)
-                              ..rotateZ(pose.angle),
-                            child: child,
-                          ),
+                        final liquid = colorHex(
+                          game.palette[session.board[_pourFrom!].last].light,
+                        );
+                        final mouth = Offset(
+                          sourceX +
+                              tileWidth / 2 +
+                              pose.x -
+                              height * .15 * math.sin(pose.angle),
+                          sourceY +
+                              pose.y +
+                              height * .15 * math.cos(pose.angle),
+                        );
+                        final receiver = Offset(
+                          targetX + tileWidth / 2,
+                          targetY + height * .26,
+                        );
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: PourStreamPainter(
+                                  start: mouth,
+                                  end: receiver,
+                                  color: liquid,
+                                  visible: pose.stream,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: sourceX,
+                              top: sourceY,
+                              width: tileWidth,
+                              height: height,
+                              child: Transform(
+                                alignment: Alignment.topCenter,
+                                transform: Matrix4.identity()
+                                  ..translateByDouble(pose.x, pose.y, 0, 1)
+                                  ..rotateZ(pose.angle),
+                                child: CustomPaint(
+                                  painter: BottlePainter(
+                                    session.board[_pourFrom!],
+                                    corkVisible: false,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       },
-                      child: CustomPaint(
-                        painter: BottlePainter(
-                          session.board[_pourFrom!],
-                          corkVisible: false,
-                        ),
-                      ),
                     ),
                   ),
                 ),

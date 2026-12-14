@@ -27,6 +27,7 @@ void main() {
     pouring.x > 0 && pouring.x < 180 && pouring.y < 0,
     'source approaches target from above',
   );
+  check(pouring.y > -170 * .1, 'tilted bottle clears the text above the board');
   check(
     pouring.stream && !start.stream && !end.stream,
     'stream exists only during pour',

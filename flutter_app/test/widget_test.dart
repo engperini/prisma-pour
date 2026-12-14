@@ -24,6 +24,13 @@ void main() {
         .widgetList<Transform>(find.byType(Transform))
         .any((widget) => (widget.transform.storage[1] - 1).abs() < .02);
     expect(tilted, isTrue, reason: 'a garrafa inclina 90 graus ao despejar');
+    expect(
+      tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .any((widget) => widget.painter is PourStreamPainter),
+      isTrue,
+      reason: 'o líquido deve aparecer entre as duas garrafas',
+    );
     await tester.pump(const Duration(milliseconds: 450));
     final source = tester.widget<BottleTile>(
       find.byKey(const ValueKey('bottle-0')),

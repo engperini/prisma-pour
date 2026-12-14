@@ -25,7 +25,7 @@ PourPose pourPose(
   final direction = dx < 0 ? -1 : 1;
   return PourPose(
     (dx - direction * width * .22) * phase,
-    (dy - height * .38) * phase,
+    (dy - height * .07) * phase,
     direction * math.pi / 2 * phase,
     t > .28 && t < .72,
   );
