@@ -7,6 +7,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('no celular os cinco frascos ocupam duas linhas largas', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pump(const Duration(milliseconds: 150));
+    final first = find.byKey(const ValueKey('bottle-0'));
+    final third = find.byKey(const ValueKey('bottle-2'));
+    final fourth = find.byKey(const ValueKey('bottle-3'));
+    expect(tester.getTopLeft(third).dy, tester.getTopLeft(first).dy);
+    expect(
+      tester.getTopLeft(fourth).dy,
+      greaterThan(tester.getTopLeft(first).dy),
+    );
+    expect(tester.getSize(first).width, greaterThan(90));
+    final backdrop = tester.widget<Container>(
+      find.byKey(const ValueKey('game-backdrop')),
+    );
+    expect((backdrop.decoration as BoxDecoration).gradient, isNotNull);
+    expect(
+      tester.getTopLeft(first).dy,
+      lessThan(445),
+      reason: 'tabuleiro aparece sem rolar, na altura do HTML original',
+    );
+    expect(
+      tester.getTopLeft(find.text('1').first).dy,
+      lessThan(tester.getTopLeft(first).dy),
+      reason: 'o número fica acima da garrafa, como no HTML',
+    );
+    expect(
+      tester.getSize(find.text('Faça as cores se encontrarem.')).height,
+      lessThan(38),
+      reason: 'título deve caber em uma linha como na versão HTML',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('abre o jogo, despeja e alterna os modos', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
@@ -24,14 +65,54 @@ void main() {
         .widgetList<Transform>(find.byType(Transform))
         .any((widget) => (widget.transform.storage[1] - 1).abs() < .02);
     expect(tilted, isTrue, reason: 'a garrafa inclina 90 graus ao despejar');
+    final stream = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((widget) => widget.painter)
+        .whereType<PourStreamPainter>()
+        .first;
+    expect(
+      (stream.start.dx - stream.end.dx).abs(),
+      lessThan(1),
+      reason: 'líquido cai da boca sobre a boca do frasco de destino',
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester
+          .widget<BottleTile>(find.byKey(const ValueKey('bottle-0')))
+          .layers
+          .length,
+      4,
+      reason: 'o despejo dura tempo suficiente para mostrar o líquido fluindo',
+    );
     expect(
       tester
           .widgetList<CustomPaint>(find.byType(CustomPaint))
-          .any((widget) => widget.painter is PourStreamPainter),
+          .map((widget) => widget.painter)
+          .whereType<PourFillPainter>()
+          .any(
+            (painter) =>
+                painter.progress > 0 &&
+                painter.progress < 1 &&
+                painter.amount == 1,
+          ),
       isTrue,
-      reason: 'o líquido deve aparecer entre as duas garrafas',
+      reason: 'o frasco de destino enche gradualmente',
     );
-    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((widget) => widget.painter)
+          .whereType<BottlePainter>()
+          .any(
+            (painter) =>
+                painter.drainAmount == 1 &&
+                painter.drainProgress > 0 &&
+                painter.drainProgress < 1,
+          ),
+      isTrue,
+      reason: 'o frasco inclinado perde líquido durante o despejo',
+    );
+    await tester.pump(const Duration(milliseconds: 550));
     final source = tester.widget<BottleTile>(
       find.byKey(const ValueKey('bottle-0')),
     );

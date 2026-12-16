@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../game/logic.dart' as game;
+import 'pour_pose.dart' show pourRise;
 
 const ink = Color(0xfff4f5ed);
 const muted = Color(0xff9db3b4);
@@ -10,32 +13,87 @@ const surface = Color(0xff182b32);
 Color colorHex(String hex) =>
     Color(int.parse(hex.substring(1), radix: 16) | 0xff000000);
 
+typedef BottleRun = ({int color, int start, int count});
+
+/// Contiguous equal colors behave like one liquid volume, not separate strips.
+List<BottleRun> liquidRuns(List<int> layers) {
+  final runs = <BottleRun>[];
+  for (var i = 0; i < layers.length; i++) {
+    if (runs.isNotEmpty && runs.last.color == layers[i]) {
+      final last = runs.removeLast();
+      runs.add((color: last.color, start: last.start, count: last.count + 1));
+    } else {
+      runs.add((color: layers[i], start: i, count: 1));
+    }
+  }
+  return runs;
+}
+
+double bottleBodyWidth(double tileWidth) => math.min(tileWidth * .76, 56);
+double bottleRimY(double height) => height * 8 / 226;
+double bottleLiquidSurface(int count, double height) =>
+    height * (216 - 44 * count) / 226;
+
+Path bottleOutline(Size size) {
+  final sx = bottleBodyWidth(size.width) / 68;
+  final sy = size.height / 226;
+  double x(double unit) => size.width / 2 + (unit - 43) * sx;
+  double y(double unit) => unit * sy;
+  return Path()
+    ..moveTo(x(29), y(8))
+    ..quadraticBezierTo(x(43), y(5), x(57), y(8))
+    ..lineTo(x(57), y(28))
+    ..cubicTo(x(70), y(32), x(77), y(38), x(77), y(49))
+    ..lineTo(x(77), y(203))
+    ..quadraticBezierTo(x(77), y(221), x(63), y(221))
+    ..lineTo(x(23), y(221))
+    ..quadraticBezierTo(x(9), y(221), x(9), y(203))
+    ..lineTo(x(9), y(49))
+    ..cubicTo(x(9), y(38), x(16), y(32), x(29), y(28))
+    ..close();
+}
+
+Path bottleInterior(Size size) {
+  final sx = bottleBodyWidth(size.width) / 68;
+  final sy = size.height / 226;
+  double x(double unit) => size.width / 2 + (unit - 43) * sx;
+  double y(double unit) => unit * sy;
+  return Path()
+    ..moveTo(x(30), y(12))
+    ..lineTo(x(56), y(12))
+    ..lineTo(x(56), y(29))
+    ..cubicTo(x(69), y(34), x(73), y(40), x(73), y(49))
+    ..lineTo(x(73), y(202))
+    ..quadraticBezierTo(x(73), y(216), x(62), y(216))
+    ..lineTo(x(24), y(216))
+    ..quadraticBezierTo(x(13), y(216), x(13), y(202))
+    ..lineTo(x(13), y(49))
+    ..cubicTo(x(13), y(40), x(17), y(34), x(30), y(29))
+    ..close();
+}
+
 /// A glass silhouette with four liquid layers, glints, neck and a cork seal.
 class BottlePainter extends CustomPainter {
-  BottlePainter(this.layers, {this.corkVisible = true});
+  BottlePainter(
+    this.layers, {
+    this.corkVisible = true,
+    this.drainAmount = 0,
+    this.drainProgress = 0,
+  });
   final List<int> layers;
   final bool corkVisible;
+  final int drainAmount;
+  final double drainProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
     final x = size.width / 2;
-    final width = size.width * .76;
+    final width = bottleBodyWidth(size.width);
     final left = x - width / 2;
-    final neck = width * .62;
-    final top = size.height * .15;
-    final bottom = size.height * .92;
-    final body = Path()
-      ..moveTo(x - neck / 2, top + 10)
-      ..lineTo(x - neck / 2, top + 24)
-      ..lineTo(left + 3, top + 31)
-      ..lineTo(left, bottom - 13)
-      ..quadraticBezierTo(left, bottom, left + 13, bottom)
-      ..lineTo(left + width - 13, bottom)
-      ..quadraticBezierTo(left + width, bottom, left + width, bottom - 13)
-      ..lineTo(left + width - 3, top + 31)
-      ..lineTo(x + neck / 2, top + 24)
-      ..lineTo(x + neck / 2, top + 10)
-      ..close();
+    final neck = width * .48;
+    final top = bottleRimY(size.height);
+    final bottom = bottleLiquidSurface(0, size.height);
+    final body = bottleOutline(size);
     canvas.drawShadow(body, const Color(0xff06141d), 7, false);
     canvas.drawPath(
       body,
@@ -49,12 +107,20 @@ class BottlePainter extends CustomPainter {
         ).createShader(Rect.fromLTWH(left, top, width, bottom - top)),
     );
     canvas.save();
-    canvas.clipPath(body);
-    final layerHeight = (bottom - (top + 33)) / 4;
-    for (var i = 0; i < layers.length; i++) {
-      final c = game.palette[layers[i]];
-      final y = bottom - layerHeight * (i + 1);
-      final rect = Rect.fromLTWH(left + 4, y, width - 8, layerHeight + 1);
+    canvas.clipPath(bottleInterior(size));
+    final layerHeight = size.height * 44 / 226;
+    for (final run in liquidRuns(layers)) {
+      final c = game.palette[run.color];
+      final spent = run.start + run.count == layers.length
+          ? layerHeight * drainAmount * pourRise(drainProgress)
+          : 0.0;
+      final y = bottom - layerHeight * (run.start + run.count) + spent;
+      final rect = Rect.fromLTWH(
+        left + 4,
+        y,
+        width - 8,
+        layerHeight * run.count - spent + 1,
+      );
       canvas.drawRect(
         rect,
         Paint()
@@ -85,12 +151,23 @@ class BottlePainter extends CustomPainter {
         ..strokeWidth = 2.5
         ..color = const Color(0xffacd6d1).withValues(alpha: .8),
     );
-    final rim = RRect.fromRectAndRadius(
-      Rect.fromLTWH(x - neck / 2 - 3, top + 4, neck + 6, 12),
-      const Radius.circular(6),
+    final rim = Rect.fromCenter(
+      center: Offset(x, top),
+      width: neck + 2,
+      height: 9,
     );
-    canvas.drawRRect(rim, Paint()..color = const Color(0xff78a4a4));
-    canvas.drawRRect(rim.deflate(2), Paint()..color = const Color(0xffd2e9de));
+    canvas.drawOval(rim, Paint()..color = const Color(0xff233c43));
+    canvas.drawOval(
+      rim,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xffd5efe7).withValues(alpha: .8),
+    );
+    canvas.drawOval(
+      rim.deflate(2),
+      Paint()..color = const Color(0xff102931).withValues(alpha: .78),
+    );
     if (corkVisible &&
         layers.length == game.capacity &&
         layers.every((c) => c == layers.first)) {
@@ -118,6 +195,64 @@ class BottlePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant BottlePainter oldDelegate) =>
       corkVisible != oldDelegate.corkVisible ||
+      drainAmount != oldDelegate.drainAmount ||
+      drainProgress != oldDelegate.drainProgress ||
+      !listEqualsLayers(layers, oldDelegate.layers);
+}
+
+/// Liquid falling through the neck and rising on top of the receiver's layers.
+class PourFillPainter extends CustomPainter {
+  const PourFillPainter({
+    required this.layers,
+    required this.color,
+    required this.amount,
+    required this.progress,
+  });
+  final List<int> layers;
+  final int color, amount;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final x = size.width / 2;
+    final width = bottleBodyWidth(size.width);
+    final left = x - width / 2;
+    final top = bottleRimY(size.height);
+    final bottom = bottleLiquidSurface(0, size.height);
+    final layerHeight = size.height * 44 / 226;
+    final base = bottom - layerHeight * layers.length;
+    final surface = base - layerHeight * amount * pourRise(progress);
+    final inkColor = game.palette[color];
+    canvas.save();
+    canvas.clipPath(bottleInterior(size));
+    if (progress > .22) {
+      final fill = Rect.fromLTRB(left + 4, surface, left + width - 4, base);
+      canvas.drawRect(fill, Paint()..color = colorHex(inkColor.hex));
+      canvas.drawOval(
+        Rect.fromLTWH(left + 4, surface - 3, width - 8, 6),
+        Paint()..color = colorHex(inkColor.light).withValues(alpha: .7),
+      );
+    }
+    final streamEnd = progress < .22
+        ? top + (base - top) * progress / .22
+        : surface;
+    canvas.drawLine(
+      Offset(x, top + 7),
+      Offset(x, streamEnd),
+      Paint()
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..color = colorHex(inkColor.light).withValues(alpha: .85),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant PourFillPainter oldDelegate) =>
+      color != oldDelegate.color ||
+      amount != oldDelegate.amount ||
+      progress != oldDelegate.progress ||
       !listEqualsLayers(layers, oldDelegate.layers);
 }
 
@@ -196,16 +331,22 @@ class BottleTile extends StatelessWidget {
                 ]
               : [],
         ),
-        child: Column(
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            Text(
-              '${index + 1}',
-              style: const TextStyle(color: muted, fontSize: 11),
-            ),
-            Expanded(
+            Positioned.fill(
               child: CustomPaint(
                 painter: BottlePainter(layers, corkVisible: corkVisible),
-                child: const SizedBox.expand(),
+              ),
+            ),
+            Positioned(
+              top: -15,
+              left: 0,
+              right: 0,
+              child: Text(
+                '${index + 1}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: muted, fontSize: 11),
               ),
             ),
           ],
