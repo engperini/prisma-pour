@@ -48,6 +48,34 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('durante união da mesma cor, a superfície antiga fica oculta', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(find.byKey(const ValueKey('bottle-0')));
+    await tester.tap(find.byKey(const ValueKey('bottle-3')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1400));
+    await tester.tap(find.byKey(const ValueKey('bottle-1')));
+    await tester.tap(find.byKey(const ValueKey('bottle-0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
+    final painters = tester
+        .widgetList<CustomPaint>(
+          find.descendant(
+            of: find.byKey(const ValueKey('bottle-0')),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .map((widget) => widget.painter)
+        .whereType<BottlePainter>();
+    expect(painters.single.hideTopRun, isTrue);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('abre o jogo, despeja e alterna os modos', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());

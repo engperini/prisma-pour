@@ -167,7 +167,7 @@ class _GamePageState extends State<GamePage> {
     });
     await _save();
     if (completed) {
-      await Future<void>.delayed(const Duration(milliseconds: 520));
+      await Future<void>.delayed(const Duration(milliseconds: 690));
     }
     if (!mounted || !identical(_session, session)) return;
     setState(() {
@@ -439,6 +439,12 @@ class _GamePageState extends State<GamePage> {
                           layers: session.board[i],
                           selected: _selected == i,
                           corkVisible: _corkLanding != i,
+                          hideTopRun:
+                              _pourFrom != null &&
+                              _pourTo == i &&
+                              session.board[i].isNotEmpty &&
+                              session.board[i].last ==
+                                  session.board[_pourFrom!].last,
                           onTap: _busy ? null : () => _choose(i),
                         ),
                       ),
@@ -458,11 +464,15 @@ class _GamePageState extends State<GamePage> {
                         final targetX = (_pourTo! % cols) * (tileWidth + 6);
                         final targetY = (_pourTo! ~/ cols) * (height + 20);
                         final receiverX = targetX + tileWidth / 2;
-                        final roomRight = constraints.maxWidth - receiverX;
-                        final turn =
-                            receiverX < height * .9 || roomRight < height * .9
-                            ? (receiverX >= roomRight ? 1 : -1)
-                            : (targetX >= sourceX ? 1 : -1);
+                        final viewportWidth = MediaQuery.sizeOf(context).width;
+                        final boardLeft =
+                            (viewportWidth - constraints.maxWidth) / 2;
+                        final turn = selectPourTurn(
+                          receiverX: boardLeft + receiverX,
+                          viewportWidth: viewportWidth,
+                          bottleHeight: height,
+                          sourceX: boardLeft + sourceX + tileWidth / 2,
+                        );
                         final pose = pourPose(
                           t,
                           dx: targetX - sourceX,
@@ -546,32 +556,10 @@ class _GamePageState extends State<GamePage> {
                       (_corkLanding! % cols) * (tileWidth + 6) +
                       tileWidth / 2 -
                       12,
-                  top: (_corkLanding! ~/ cols) * (height + 20) + height * .15,
-                  child: IgnorePointer(
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(begin: -65, end: -9),
-                      duration: const Duration(milliseconds: 520),
-                      builder: (context, y, child) => Transform.translate(
-                        offset: Offset(0, y),
-                        child: child,
-                      ),
-                      child: Container(
-                        width: 24,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: const Color(0xfff3c493)),
-                          gradient: const LinearGradient(
-                            colors: [
-                              Color(0xff895b3d),
-                              Color(0xffdfae78),
-                              Color(0xff9e6644),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  top:
+                      (_corkLanding! ~/ cols) * (height + 20) +
+                      corkCapTop(height),
+                  child: const IgnorePointer(child: CorkDrop()),
                 ),
             ],
           );

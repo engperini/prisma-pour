@@ -8,6 +8,21 @@ double pourRise(double fillProgress) {
   return 1 - math.pow(1 - rise, 2.4).toDouble();
 }
 
+int selectPourTurn({
+  required double receiverX,
+  required double viewportWidth,
+  required double bottleHeight,
+  required double sourceX,
+}) {
+  final leftRoom = receiverX;
+  final rightRoom = viewportWidth - receiverX;
+  final needed = bottleHeight + 12;
+  if (leftRoom < needed || rightRoom < needed) {
+    return rightRoom >= leftRoom ? -1 : 1;
+  }
+  return sourceX <= receiverX ? 1 : -1;
+}
+
 /// Coordinates and rotation of the pouring bottle relative to its home tile.
 class PourPose {
   const PourPose(this.x, this.y, this.angle, this.stream);

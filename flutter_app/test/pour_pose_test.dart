@@ -7,6 +7,26 @@ void check(bool condition, String message) {
 }
 
 void main() {
+  check(
+    selectPourTurn(
+          receiverX: 180,
+          viewportWidth: 390,
+          bottleHeight: 188,
+          sourceX: 55,
+        ) ==
+        -1,
+    'a garrafa usa o lado com espaço quando a boca está perto do centro',
+  );
+  check(
+    selectPourTurn(
+          receiverX: 335,
+          viewportWidth: 390,
+          bottleHeight: 188,
+          sourceX: 55,
+        ) ==
+        1,
+    'a garrafa perto da borda direita aponta para o centro',
+  );
   final start = pourPose(0, dx: 180, dy: 0, width: 100, height: 170);
   final pouring = pourPose(.5, dx: 180, dy: 0, width: 100, height: 170);
   final left = pourPose(.5, dx: -180, dy: 0, width: 100, height: 170);

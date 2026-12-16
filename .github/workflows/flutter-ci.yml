@@ -22,7 +22,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze
-          flutter test test/widget_test.dart
+          flutter test
           dart test/game_test.dart
           dart test/progress_store_test.dart
           dart test/leaderboard_client_test.dart
