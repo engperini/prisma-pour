@@ -31,7 +31,42 @@ List<BottleRun> liquidRuns(List<int> layers) {
 
 double bottleBodyWidth(double tileWidth) => math.min(tileWidth * .76, 56);
 double bottleRimY(double height) => height * 8 / 226;
-double corkCapTop(double height) => bottleRimY(height) - 9;
+double corkCapTop(double height) => -height * 5 / 226;
+Rect corkRect(Size size) {
+  final width = bottleBodyWidth(size.width) * 24 / 68;
+  return Rect.fromLTWH(
+    size.width / 2 - width / 2,
+    corkCapTop(size.height),
+    width,
+    size.height * 15 / 226,
+  );
+}
+
+Path corkBodyPath(Size size) {
+  final w = size.width, h = size.height;
+  return Path()
+    ..moveTo(w * .08, h * .16)
+    ..quadraticBezierTo(w * .5, -h * .05, w * .92, h * .16)
+    ..lineTo(w * .83, h * .84)
+    ..quadraticBezierTo(w * .5, h * 1.02, w * .17, h * .84)
+    ..close();
+}
+
+Rect bottleRimRect(Size size) => Rect.fromCenter(
+  center: Offset(size.width / 2, bottleRimY(size.height)),
+  width: bottleBodyWidth(size.width) * .48 + 2,
+  height: 9,
+);
+
+Path bottleFrontRimPath(Size size) {
+  final rim = bottleRimRect(size);
+  return Path()
+    ..moveTo(rim.left, rim.center.dy)
+    ..lineTo(rim.right, rim.center.dy)
+    ..arcTo(rim, 0, math.pi, false)
+    ..close();
+}
+
 double bottleLiquidSurface(int count, double height) =>
     height * (216 - 44 * count) / 226;
 
@@ -93,7 +128,6 @@ class BottlePainter extends CustomPainter {
     final x = size.width / 2;
     final width = bottleBodyWidth(size.width);
     final left = x - width / 2;
-    final neck = width * .48;
     final top = bottleRimY(size.height);
     final bottom = bottleLiquidSurface(0, size.height);
     final body = bottleOutline(size);
@@ -155,11 +189,7 @@ class BottlePainter extends CustomPainter {
         ..strokeWidth = 2.5
         ..color = const Color(0xffacd6d1).withValues(alpha: .8),
     );
-    final rim = Rect.fromCenter(
-      center: Offset(x, top),
-      width: neck + 2,
-      height: 9,
-    );
+    final rim = bottleRimRect(size);
     canvas.drawOval(rim, Paint()..color = const Color(0xff233c43));
     canvas.drawOval(
       rim,
@@ -175,10 +205,12 @@ class BottlePainter extends CustomPainter {
     if (corkVisible &&
         layers.length == game.capacity &&
         layers.every((c) => c == layers.first)) {
+      final cap = corkRect(size);
       canvas.save();
-      canvas.translate(x - 12, corkCapTop(size.height));
-      const CorkPainter().paint(canvas, const Size(24, 23));
+      canvas.translate(cap.left, cap.top);
+      const CorkPainter().paint(canvas, cap.size);
       canvas.restore();
+      const BottleRimFrontPainter().paint(canvas, size);
     }
   }
 
@@ -276,9 +308,37 @@ class PourFillPainter extends CustomPainter {
       !listEqualsLayers(layers, oldDelegate.layers);
 }
 
+/// During the fall, the front lip stays still and hides the cork's lower edge.
+class CorkSeal extends StatelessWidget {
+  const CorkSeal({super.key, required this.bottleSize});
+  final Size bottleSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final cap = corkRect(bottleSize);
+    return SizedBox.fromSize(
+      size: bottleSize,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: cap.left,
+            top: cap.top,
+            child: CorkDrop(bottleSize: bottleSize),
+          ),
+          Positioned.fill(
+            child: CustomPaint(painter: const BottleRimFrontPainter()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Falling cork with a soft landing; the final frame matches the painted cap.
 class CorkDrop extends StatelessWidget {
-  const CorkDrop({super.key});
+  const CorkDrop({super.key, required this.bottleSize});
+  final Size bottleSize;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
@@ -294,7 +354,7 @@ class CorkDrop extends StatelessWidget {
     ),
     child: CustomPaint(
       key: const ValueKey('cork-flight-paint'),
-      size: const Size(24, 23),
+      size: corkRect(bottleSize).size,
       painter: CorkPainter(),
     ),
   );
@@ -305,28 +365,58 @@ class CorkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cork = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      const Radius.circular(5),
-    );
-    canvas.drawRRect(
+    final cork = corkBodyPath(size);
+    canvas.drawPath(
       cork,
       Paint()
         ..shader = const LinearGradient(
           colors: [Color(0xff895b3d), Color(0xffdfae78), Color(0xff9e6644)],
-        ).createShader(cork.outerRect),
+        ).createShader(Offset.zero & size),
     );
-    canvas.drawRRect(
+    canvas.drawPath(
       cork,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
+        ..strokeWidth = 1.2
         ..color = const Color(0xfff3c493),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(size.width / 2, size.height * .14),
+        width: size.width * .8,
+        height: size.height * .24,
+      ),
+      Paint()..color = const Color(0xffe5b987),
     );
   }
 
   @override
   bool shouldRepaint(covariant CorkPainter oldDelegate) => false;
+}
+
+class BottleRimFrontPainter extends CustomPainter {
+  const BottleRimFrontPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      bottleFrontRimPath(size),
+      Paint()..color = const Color(0xff233c43),
+    );
+    canvas.drawArc(
+      bottleRimRect(size),
+      0,
+      math.pi,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xffd5efe7).withValues(alpha: .8),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant BottleRimFrontPainter oldDelegate) => false;
 }
 
 /// A short colored stream between the horizontal bottle and the receiving rim.

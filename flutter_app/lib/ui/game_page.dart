@@ -552,14 +552,13 @@ class _GamePageState extends State<GamePage> {
                 ),
               if (_corkLanding != null)
                 Positioned(
-                  left:
-                      (_corkLanding! % cols) * (tileWidth + 6) +
-                      tileWidth / 2 -
-                      12,
-                  top:
-                      (_corkLanding! ~/ cols) * (height + 20) +
-                      corkCapTop(height),
-                  child: const IgnorePointer(child: CorkDrop()),
+                  left: (_corkLanding! % cols) * (tileWidth + 6),
+                  top: (_corkLanding! ~/ cols) * (height + 20),
+                  width: tileWidth,
+                  height: height,
+                  child: IgnorePointer(
+                    child: CorkSeal(bottleSize: Size(tileWidth, height)),
+                  ),
                 ),
             ],
           );
