@@ -94,15 +94,30 @@ jobs:
         with:
           name: prisma-pour-android-aab
           path: release/android
-      - name: Build emulator APK from the signed bundle
+      - name: Build and verify signed universal release APK from the bundle
+        env:
+          UPLOAD_B64: ${{ secrets.PRISMA_UPLOAD_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.PRISMA_UPLOAD_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.PRISMA_UPLOAD_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          umask 077
+          signing=$(mktemp -d)
+          trap 'rm -rf -- "$signing"' EXIT
+          test -n "$UPLOAD_B64" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD"
+          printf '%s' "$UPLOAD_B64" | base64 --decode > "$signing/upload.p12"
+          printf '%s\n' "$STORE_PASSWORD" > "$signing/store-pass"
+          printf '%s\n' "$KEY_PASSWORD" > "$signing/key-pass"
           curl -fL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" 'https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar'
           echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
-          keytool -genkeypair -keystore "$RUNNER_TEMP/emulator.p12" -storetype PKCS12 -alias emulator -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Android Emulator'
-          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle=release/android/app-release.aab --output="$RUNNER_TEMP/prisma.apks" --mode=universal --ks="$RUNNER_TEMP/emulator.p12" --ks-pass=pass:android --ks-key-alias=emulator --key-pass=pass:android
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle=release/android/app-release.aab --output="$RUNNER_TEMP/prisma.apks" --mode=universal --ks="$signing/upload.p12" --ks-pass="file:$signing/store-pass" --ks-key-alias=upload --key-pass="file:$signing/key-pass"
           unzip -p "$RUNNER_TEMP/prisma.apks" universal.apk > release/android/app-universal.apk
           test -s release/android/app-universal.apk
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$apksigner" verify --verbose --print-certs release/android/app-universal.apk | tee "$RUNNER_TEMP/apk-signature.txt"
+          expected=$(printf '%s' '11:A0:48:66:AF:46:4E:39:F9:BA:C9:61:34:7B:AA:D5:02:B9:25:54:7D:6E:7C:99:00:CE:D9:57:22:B9:CB:3D' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          grep -Fi "certificate SHA-256 digest: $expected" "$RUNNER_TEMP/apk-signature.txt"
+          sha256sum release/android/app-universal.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -115,6 +130,12 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: python3 release/smoke_android.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: prisma-pour-android-apk
+          path: release/android/app-universal.apk
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

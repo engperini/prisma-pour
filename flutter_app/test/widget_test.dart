@@ -4,13 +4,61 @@ import 'package:prisma_pour/main.dart';
 import 'package:prisma_pour/ui/bottle.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Future<void> enterCasual(WidgetTester tester) async {
+  await tester.tap(find.text('Jogar Casual'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openSettings(WidgetTester tester) async {
+  await tester.tap(find.text('Configurações'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'menu e partida são telas distintas e o Voltar do sistema preserva o jogo',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const PrismaPourApp());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottle-0')), findsNothing);
+      expect(find.text('Ranking'), findsOneWidget);
+      expect(find.text('Configurações'), findsOneWidget);
+      expect(find.text('Estatísticas'), findsOneWidget);
+
+      await tester.tap(find.text('Jogar Casual'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ranking'), findsNothing);
+      expect(find.byTooltip('Voltar ao menu'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('bottle-0')));
+      await tester.tap(find.byKey(const ValueKey('bottle-3')));
+      await tester.pump();
+      // Saída também funciona durante a animação, sem perder o movimento.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(find.text('Ranking'), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottle-0')), findsNothing);
+
+      await tester.tap(find.text('Jogar Casual'));
+      await tester.pumpAndSettle();
+      final target = tester.widget<BottleTile>(
+        find.byKey(const ValueKey('bottle-3')),
+      );
+      expect(target.layers, [0]);
+      await tester.tap(find.byTooltip('Voltar ao menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ranking'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('botão de som alterna e mantém preferência', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
+    await openSettings(tester);
     expect(find.byTooltip('Desativar som'), findsOneWidget);
     await tester.tap(find.byTooltip('Desativar som'));
     await tester.pump();
@@ -20,6 +68,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
+    await openSettings(tester);
     expect(find.byTooltip('Ativar som'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -34,6 +83,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
+    await enterCasual(tester);
     final first = find.byKey(const ValueKey('bottle-0'));
     final third = find.byKey(const ValueKey('bottle-2'));
     final fourth = find.byKey(const ValueKey('bottle-3'));
@@ -57,11 +107,9 @@ void main() {
       lessThan(tester.getTopLeft(first).dy),
       reason: 'o número fica acima da garrafa, como no HTML',
     );
-    expect(
-      tester.getSize(find.text('Faça as cores se encontrarem.')).height,
-      lessThan(38),
-      reason: 'título deve caber em uma linha como na versão HTML',
-    );
+    expect(tester.getBottomRight(fourth).dy, lessThan(844));
+    expect(tester.getBottomRight(find.text('↶ Desfazer')).dy, lessThan(844));
+    expect(find.text('Ranking'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -71,6 +119,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
+    await enterCasual(tester);
     await tester.tap(find.byKey(const ValueKey('bottle-0')));
     await tester.tap(find.byKey(const ValueKey('bottle-3')));
     await tester.pump();
@@ -103,6 +152,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
+    await enterCasual(tester);
     const route = <(int, int)>[
       (0, 3),
       (1, 0),
@@ -139,7 +189,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const PrismaPourApp());
     await tester.pump(const Duration(milliseconds: 150));
-    expect(find.text('Prisma Pour'), findsOneWidget);
+    await enterCasual(tester);
+    expect(find.text('Casual'), findsOneWidget);
     expect(find.byKey(const ValueKey('bottle-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('bottle-3')), findsOneWidget);
 
@@ -209,9 +260,11 @@ void main() {
     expect(source.layers.length, 3);
     expect(target.layers, [0]);
 
+    await tester.tap(find.byTooltip('Voltar ao menu'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Desafio crescente'));
-    await tester.pump();
-    expect(find.text('Fases cada vez mais difíceis.'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Desafio crescente'), findsOneWidget);
     final desafio = tester.widget<BottleTile>(
       find.byKey(const ValueKey('bottle-0')),
     );

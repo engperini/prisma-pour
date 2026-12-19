@@ -50,6 +50,9 @@ if __name__ == '__main__':
     try:
         nodes = hierarchy()
         find(nodes, 'Prisma Pour')
+        screenshot('android-phone-menu.png')
+        tap(find(nodes, 'Jogar Casual'))
+        nodes = hierarchy()
         find(nodes, 'Frasco 1:')
         find(nodes, 'Frasco 4: vazio')
         screenshot('android-phone-casual.png')
@@ -62,11 +65,16 @@ if __name__ == '__main__':
         fourth = find(after, 'Frasco 4:').get('content-desc', '')
         assert 'Coral, Ciano, Limão' in first, first
         assert 'Frasco 4: Coral' in fourth, fourth
-        tap(find(after, 'Desafio crescente'))
-        time.sleep(.8)
-        find(hierarchy(), 'Fases cada vez mais difíceis.')
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+        menu = hierarchy()
+        tap(find(menu, 'Jogar Casual'))
+        find(hierarchy(), 'Frasco 4: Coral')
+        tap(find(hierarchy(), 'Voltar ao menu'))
+        tap(find(hierarchy(), 'Desafio crescente'))
+        challenge = hierarchy()
+        find(challenge, 'Frasco 1:')
         screenshot('android-phone-desafio.png')
-        print('Android launch, legal pour, and mode switch: OK')
+        print('Android launch, legal pour, system Back, resume, and mode switch: OK')
     except Exception:
         screenshot('android-smoke-failure.png')
         raise

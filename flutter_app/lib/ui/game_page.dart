@@ -9,6 +9,7 @@ import '../services/leaderboard_service.dart';
 import '../services/platform_store.dart';
 import '../services/progress_store.dart';
 import 'bottle.dart';
+import 'navigation.dart';
 import 'pour_pose.dart';
 import 'win_overlay.dart';
 
@@ -18,7 +19,9 @@ const _panel = Color(0xff172b33);
 const _background = Color(0xff101c24);
 
 class GamePage extends StatefulWidget {
-  const GamePage({super.key});
+  const GamePage({super.key, required this.screen, required this.open});
+  final PrismaScreen screen;
+  final ValueChanged<PrismaScreen> open;
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -38,7 +41,7 @@ class _GamePageState extends State<GamePage> {
   Map<String, dynamic>? _rankData;
   int _rankSequence = 0;
   final _name = TextEditingController();
-  final _rankingKey = GlobalKey();
+  bool _openingGame = false;
   final _pendingStarts = <GameRun, Future<void>>{};
 
   @override
@@ -46,9 +49,42 @@ class _GamePageState extends State<GamePage> {
     super.initState();
     _init();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _session != null && !_won) setState(() {});
+      if (mounted &&
+          widget.screen == PrismaScreen.game &&
+          _session != null &&
+          !_won) {
+        setState(() {});
+      }
     });
   }
+
+  @override
+  void didUpdateWidget(covariant GamePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.screen == PrismaScreen.game &&
+        widget.screen != PrismaScreen.game) {
+      if (!_busy) _selected = null;
+    }
+  }
+
+  Future<void> _enterGame(String mode) async {
+    if (_openingGame || (_busy && _session!.mode != mode)) return;
+    setState(() => _openingGame = true);
+    try {
+      await _mode(mode);
+      if (mounted && widget.screen == PrismaScreen.menu) {
+        widget.open(PrismaScreen.game);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _message = 'Não foi possível abrir esse modo.');
+      }
+    } finally {
+      if (mounted) setState(() => _openingGame = false);
+    }
+  }
+
+  void _back() => Router.neglect(context, () => widget.open(PrismaScreen.menu));
 
   Future<void> _init() async {
     try {
@@ -189,7 +225,7 @@ class _GamePageState extends State<GamePage> {
             _busy &&
             _pourFrom == from &&
             _pourTo == index) {
-          _play('pour');
+          if (widget.screen == PrismaScreen.game) _play('pour');
         }
       }),
     );
@@ -208,7 +244,11 @@ class _GamePageState extends State<GamePage> {
     });
     await _save();
     if (completed) {
-      if (mounted && identical(_session, session)) _play('seal');
+      if (mounted &&
+          identical(_session, session) &&
+          widget.screen == PrismaScreen.game) {
+        _play('seal');
+      }
       await Future<void>.delayed(const Duration(milliseconds: 690));
     }
     if (!mounted || !identical(_session, session)) return;
@@ -226,15 +266,20 @@ class _GamePageState extends State<GamePage> {
     final run = session.run;
     if (run.endedAt != 0) return;
     run.endedAt = DateTime.now().millisecondsSinceEpoch;
-    _play('win');
+    if (widget.screen == PrismaScreen.game) _play('win');
     setState(() {
       _won = true;
       _winStatus =
           'Desafio ${session.level + 1} resolvido em ${session.moves} movimentos · ${session.score(run.endedAt) ?? '—'} pontos locais.';
     });
     await _save();
+    if (!mounted) return;
     if (_ranking!.client.identity == null) {
-      setState(() => _winStatus += ' Salve um nome antes da próxima partida.');
+      if (identical(_session, session)) {
+        setState(
+          () => _winStatus += ' Salve um nome antes da próxima partida.',
+        );
+      }
       return;
     }
     if (_pendingStarts[run] != null) await _pendingStarts[run];
@@ -402,33 +447,6 @@ class _GamePageState extends State<GamePage> {
     super.dispose();
   }
 
-  Widget _label(String label, String value, {bool alignRight = false}) =>
-      Column(
-        crossAxisAlignment: alignRight
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10,
-              letterSpacing: 2,
-              color: accent,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 29,
-              fontWeight: FontWeight.bold,
-              color: ink,
-              height: 1.15,
-            ),
-          ),
-        ],
-      );
-
   Widget _pill(String text, bool active, VoidCallback action) => Expanded(
     child: TextButton(
       onPressed: action,
@@ -445,7 +463,7 @@ class _GamePageState extends State<GamePage> {
     ),
   );
 
-  Widget _board(GameSession session) {
+  Widget _board(GameSession session, double availableHeight) {
     final count = session.board.length;
     final columns = count > 6 ? 4 : 3;
     return Container(
@@ -463,7 +481,9 @@ class _GamePageState extends State<GamePage> {
         builder: (context, constraints) {
           final wide = constraints.maxWidth > 650;
           final cols = wide ? count : columns;
-          final height = wide ? 208.0 : 188.0;
+          final rows = (count + cols - 1) ~/ cols;
+          final height = ((availableHeight - 52 - (rows - 1) * 20) / rows)
+              .clamp(108.0, wide ? 208.0 : 188.0);
           final tileWidth = (constraints.maxWidth - (cols - 1) * 6) / cols;
           return Stack(
             clipBehavior: Clip.none,
@@ -616,7 +636,6 @@ class _GamePageState extends State<GamePage> {
     final daily = _rankData?['daily'];
     final record = _rankData?['allTimeRecord'];
     return Container(
-      key: _rankingKey,
       margin: const EdgeInsets.only(top: 26),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -740,22 +759,152 @@ class _GamePageState extends State<GamePage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final session = _session;
-    if (session == null) {
-      return Scaffold(
-        backgroundColor: _background,
-        body: Center(
-          child: Text(
-            _message == 'Cada frasco comporta quatro camadas.'
-                ? 'Carregando…'
-                : _message,
-            style: const TextStyle(color: ink),
-          ),
-        ),
+  Widget _menu(GameSession session) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 24),
+      const Icon(Icons.local_bar_outlined, color: accent, size: 52),
+      const SizedBox(height: 8),
+      const Text(
+        'Prisma Pour',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: ink, fontSize: 36, fontWeight: FontWeight.bold),
+      ),
+      const Text(
+        'Um gole de lógica',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: accent, fontSize: 15),
+      ),
+      const SizedBox(height: 36),
+      FilledButton.icon(
+        key: const ValueKey('play-casual'),
+        onPressed: _openingGame || (_busy && session.mode != 'casual')
+            ? null
+            : () => _enterGame('casual'),
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: const Text('Jogar Casual'),
+      ),
+      OutlinedButton.icon(
+        key: const ValueKey('play-challenge'),
+        onPressed: _openingGame || (_busy && session.mode != 'desafio')
+            ? null
+            : () => _enterGame('desafio'),
+        icon: const Icon(Icons.auto_graph_rounded),
+        label: const Text('Desafio crescente'),
+      ),
+      if (_message == 'Não foi possível abrir esse modo.') Text(_message),
+      const SizedBox(height: 24),
+      _menuItem(Icons.emoji_events_outlined, 'Ranking', PrismaScreen.ranking),
+      _menuItem(Icons.bar_chart_rounded, 'Estatísticas', PrismaScreen.stats),
+      _menuItem(
+        Icons.settings_outlined,
+        'Configurações',
+        PrismaScreen.settings,
+      ),
+    ],
+  );
+
+  Widget _menuItem(IconData icon, String title, PrismaScreen screen) =>
+      ListTile(
+        leading: Icon(icon, color: accent),
+        title: Text(title),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => widget.open(screen),
       );
-    }
+
+  Widget _stats(GameSession current) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final mode in ['casual', 'desafio'])
+        _modeStats(mode == current.mode ? current : _progress!.load(mode)),
+    ],
+  );
+
+  Widget _modeStats(GameSession session) {
+    final total = game.modeLevels(session.mode).length;
+    final points = session.score(DateTime.now().millisecondsSinceEpoch);
+    return Card(
+      color: _panel,
+      child: ListTile(
+        title: Text(session.mode == 'casual' ? 'Casual' : 'Desafio crescente'),
+        subtitle: Text(
+          'Fase ${session.level + 1} de $total · '
+          '${session.moves} movimentos · ${points ?? '—'} pontos da partida',
+        ),
+      ),
+    );
+  }
+
+  Widget _backButton() => IconButton(
+    tooltip: 'Voltar ao menu',
+    onPressed: _back,
+    icon: const Icon(Icons.arrow_back_rounded),
+  );
+
+  Widget _section(GameSession session) {
+    final screen = widget.screen;
+    final title = switch (screen) {
+      PrismaScreen.ranking => 'Ranking',
+      PrismaScreen.stats => 'Estatísticas',
+      PrismaScreen.settings => 'Configurações',
+      _ => '',
+    };
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(
+          children: [
+            if (screen != PrismaScreen.menu)
+              Row(
+                children: [
+                  _backButton(),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: SingleChildScrollView(
+                key: ValueKey(screen),
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
+                child: switch (screen) {
+                  PrismaScreen.ranking => _leaderboard(),
+                  PrismaScreen.stats => _stats(session),
+                  PrismaScreen.settings => ListTile(
+                    leading: const Icon(
+                      Icons.volume_up_outlined,
+                      color: accent,
+                    ),
+                    title: const Text('Sons do jogo'),
+                    subtitle: Text(
+                      _sound!.enabled ? 'Ativados' : 'Desativados',
+                    ),
+                    trailing: IconButton(
+                      tooltip: _sound!.enabled ? 'Desativar som' : 'Ativar som',
+                      onPressed: _toggleSound,
+                      icon: Icon(
+                        _sound!.enabled ? Icons.volume_up : Icons.volume_off,
+                      ),
+                    ),
+                    onTap: _toggleSound,
+                  ),
+                  _ => _menu(session),
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _game(GameSession session) {
     final total = game.modeLevels(session.mode).length;
     final elapsed = session.run.startedAt == 0
         ? 0
@@ -765,286 +914,187 @@ class _GamePageState extends State<GamePage> {
                   session.run.startedAt)
               .clamp(0, 999999999);
     final seconds = elapsed ~/ 1000;
-    return Scaffold(
-      backgroundColor: _background,
-      body: Stack(
-        children: [
-          ExcludeSemantics(
-            excluding: _won,
-            child: Container(
-              key: const ValueKey('game-backdrop'),
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(-.85, -.9),
-                  radius: 1.65,
-                  colors: [
-                    Color(0xff24424a),
-                    Color(0xff122a31),
-                    Color(0xff0d1c25),
-                  ],
-                  stops: [0, .48, 1],
-                ),
+    final stage =
+        '${(session.level + 1).toString().padLeft(2, '0')} / '
+        '${total.toString().padLeft(2, '0')}';
+    return Column(
+      children: [
+        Row(
+          children: [
+            _backButton(),
+            Expanded(
+              child: Text(
+                session.mode == 'casual' ? 'Casual' : 'Desafio crescente',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 960),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 26, 18, 20),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.local_bar_outlined,
-                                  color: accent,
-                                  size: 38,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'UM GOLE DE LÓGICA',
-                                        style: TextStyle(
-                                          color: accent,
-                                          fontSize: 10,
-                                          letterSpacing: 2,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Prisma Pour',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: ink,
-                                          fontSize: 29,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xff192c33),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: const Color(0xff34504e),
-                                    ),
-                                  ),
-                                  child: IconButton(
-                                    tooltip: _sound?.enabled == false
-                                        ? 'Ativar som'
-                                        : 'Desativar som',
-                                    onPressed: _toggleSound,
-                                    padding: EdgeInsets.zero,
-                                    icon: Text(
-                                      _sound?.enabled == false ? '♪̸' : '♫',
-                                      style: const TextStyle(
-                                        color: ink,
-                                        fontSize: 24,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 22),
-                            Row(
-                              children: [
-                                _label(
-                                  'DESAFIO',
-                                  '${(session.level + 1).toString().padLeft(2, '0')} / ${total.toString().padLeft(2, '0')}',
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: LinearProgressIndicator(
-                                    value: (session.level + 1) / total,
-                                    backgroundColor: const Color(0xff40565a),
-                                    color: accent,
-                                    minHeight: 5,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                _label(
-                                  'MOVIMENTOS',
-                                  session.moves.toString().padLeft(2, '0'),
-                                  alignRight: true,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 17),
-                            Row(
-                              children: [
-                                _pill(
-                                  'Casual',
-                                  session.mode == 'casual',
-                                  () => _mode('casual'),
-                                ),
-                                const SizedBox(width: 7),
-                                _pill(
-                                  'Desafio crescente',
-                                  session.mode == 'desafio',
-                                  () => _mode('desafio'),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              session.mode == 'desafio'
-                                  ? 'Fases cada vez mais difíceis.'
-                                  : 'Jogue no seu ritmo.',
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 12,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              stage,
+              semanticsLabel: 'Fase $stage',
+              style: const TextStyle(color: accent),
+            ),
+            const SizedBox(width: 14),
+          ],
+        ),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeSemantics(
+                excluding: _won,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 960),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      child: Column(
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 14,
+                            children: [
+                              Text(
+                                'Movimentos ${session.moves}',
+                                style: const TextStyle(color: muted),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 9,
-                              runSpacing: 0,
-                              children: [
-                                Text(
-                                  'Tempo ${('${seconds ~/ 60}').padLeft(2, '0')}:${('${seconds % 60}').padLeft(2, '0')}',
-                                  style: const TextStyle(color: muted),
-                                ),
-                                Text(
-                                  'Pontos ${session.score(DateTime.now().millisecondsSinceEpoch) ?? '—'}',
-                                  style: const TextStyle(
-                                    color: accent,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: () => Scrollable.ensureVisible(
-                                    _rankingKey.currentContext!,
-                                    duration: const Duration(milliseconds: 300),
-                                  ),
-                                  child: const Text('Ver ranking ↓'),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 11),
-                            const SizedBox(
-                              width: double.infinity,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Faça as cores se encontrarem.',
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.bold,
+                              Text(
+                                'Tempo ${('${seconds ~/ 60}').padLeft(2, '0')}:${('${seconds % 60}').padLeft(2, '0')}',
+                                style: const TextStyle(color: muted),
+                              ),
+                              Text(
+                                'Pontos ${session.score(DateTime.now().millisecondsSinceEpoch) ?? '—'}',
+                                style: const TextStyle(color: accent),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, size) => SingleChildScrollView(
+                                child: SizedBox(
+                                  width: size.maxWidth,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minHeight: size.maxHeight,
+                                    ),
+                                    child: Center(
+                                      child: _board(session, size.maxHeight),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              'Toque em um frasco e depois em outro para transferir a cor.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: muted, fontSize: 13),
+                          ),
+                          SizedBox(
+                            height: 24,
+                            child: Center(
+                              child: Text(
+                                _message,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: muted),
+                              ),
                             ),
-                            const SizedBox(height: 12),
-                            _board(session),
-                            const SizedBox(height: 15),
-                            Text(
-                              _message,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: muted),
-                            ),
-                            const SizedBox(height: 11),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _busy || session.history.isEmpty
-                                        ? null
-                                        : _undo,
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                    ),
-                                    child: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text('↶ Desfazer'),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 7),
-                                Expanded(
-                                  child: FilledButton(
-                                    onPressed: _busy || session.isSolved
-                                        ? null
-                                        : _hint,
-                                    style: FilledButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                    ),
-                                    child: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text('✦ Dica'),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 7),
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _busy ? null : _restart,
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                    ),
-                                    child: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text('↻ Reiniciar'),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            _leaderboard(),
-                            const SizedBox(height: 25),
-                            const Text(
-                              'Feito para pensar, sem pressa.',
-                              style: TextStyle(color: muted, fontSize: 11),
-                            ),
-                          ],
-                        ),
+                          ),
+                          Row(
+                            children: [
+                              _gameAction(
+                                '↶ Desfazer',
+                                _busy || session.history.isEmpty ? null : _undo,
+                              ),
+                              const SizedBox(width: 6),
+                              _gameAction(
+                                '✦ Dica',
+                                _busy || _won ? null : _hint,
+                                primary: true,
+                              ),
+                              const SizedBox(width: 6),
+                              _gameAction(
+                                '↻ Reiniciar',
+                                _busy ? null : _restart,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
+              if (_won)
+                WinOverlay(
+                  title: session.level == total - 1
+                      ? 'Você dominou as cores.'
+                      : 'Tudo em seu lugar.',
+                  copy: _winStatus,
+                  nextLabel: session.level == total - 1
+                      ? 'Jogar de novo ↻'
+                      : 'Próximo desafio →',
+                  onNext: _next,
+                ),
+            ],
           ),
-          if (_won)
-            Positioned.fill(
-              child: WinOverlay(
-                title: session.level == total - 1
-                    ? 'Você dominou as cores.'
-                    : 'Tudo em seu lugar.',
-                copy: _winStatus,
-                nextLabel: session.level == total - 1
-                    ? 'Jogar de novo ↻'
-                    : 'Próximo desafio →',
-                onNext: _next,
-              ),
+        ),
+      ],
+    );
+  }
+
+  Widget _gameAction(
+    String label,
+    VoidCallback? action, {
+    bool primary = false,
+  }) {
+    final text = FittedBox(fit: BoxFit.scaleDown, child: Text(label));
+    const padding = EdgeInsets.symmetric(horizontal: 4);
+    return Expanded(
+      child: primary
+          ? FilledButton(
+              onPressed: action,
+              style: FilledButton.styleFrom(padding: padding),
+              child: text,
+            )
+          : OutlinedButton(
+              onPressed: action,
+              style: OutlinedButton.styleFrom(padding: padding),
+              child: text,
             ),
-        ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session;
+    return Scaffold(
+      backgroundColor: _background,
+      body: Container(
+        key: const ValueKey('game-backdrop'),
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-.85, -.9),
+            radius: 1.65,
+            colors: [Color(0xff24424a), Color(0xff122a31), Color(0xff0d1c25)],
+            stops: [0, .48, 1],
+          ),
+        ),
+        child: SafeArea(
+          child: SizedBox.expand(
+            child: session == null
+                ? Center(
+                    child: Text(
+                      _message == 'Cada frasco comporta quatro camadas.'
+                          ? 'Carregando…'
+                          : _message,
+                    ),
+                  )
+                : widget.screen == PrismaScreen.game
+                ? _game(session)
+                : _section(session),
+          ),
+        ),
       ),
     );
   }
