@@ -7,6 +7,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('botão de som alterna e mantém preferência', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byTooltip('Desativar som'), findsOneWidget);
+    await tester.tap(find.byTooltip('Desativar som'));
+    await tester.pump();
+    expect(find.byTooltip('Ativar som'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('prisma-pour-sound'), 'off');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byTooltip('Ativar som'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('no celular os cinco frascos ocupam duas linhas largas', (
     tester,
   ) async {
@@ -73,6 +90,48 @@ void main() {
         .whereType<BottlePainter>();
     expect(painters.single.hideTopRun, isTrue);
     await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('vitória abre diálogo central e avança de fase sem rolar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pump(const Duration(milliseconds: 150));
+    const route = <(int, int)>[
+      (0, 3),
+      (1, 0),
+      (2, 1),
+      (2, 3),
+      (0, 2),
+      (1, 0),
+      (1, 3),
+      (2, 1),
+      (0, 2),
+      (0, 3),
+    ];
+    for (final (from, to) in route) {
+      await tester.tap(find.byKey(ValueKey('bottle-$from')));
+      await tester.pump();
+      await tester.tap(find.byKey(ValueKey('bottle-$to')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1350));
+      await tester.pump(const Duration(milliseconds: 750));
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('win-overlay')), findsOneWidget);
+    expect(find.text('NÍVEL CONCLUÍDO'), findsOneWidget);
+    final next = find.text('Próximo desafio →');
+    expect(tester.getCenter(next).dy, lessThan(844));
+    await tester.tap(next);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('win-overlay')), findsNothing);
+    expect(find.text('02 / 05'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

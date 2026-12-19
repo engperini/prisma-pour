@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../game/logic.dart' as game;
+import '../services/game_sound.dart';
 import '../services/leaderboard_service.dart';
 import '../services/platform_store.dart';
 import '../services/progress_store.dart';
 import 'bottle.dart';
 import 'pour_pose.dart';
+import 'win_overlay.dart';
 
 const _pourDuration = Duration(milliseconds: 1300);
 
@@ -24,6 +26,8 @@ class GamePage extends StatefulWidget {
 class _GamePageState extends State<GamePage> {
   ProgressStore? _progress;
   LeaderboardService? _ranking;
+  LocalStore? _local;
+  GameSound? _sound;
   GameSession? _session;
   Timer? _clock;
   int? _selected, _pourFrom, _pourTo, _pourAmount, _corkLanding;
@@ -51,8 +55,13 @@ class _GamePageState extends State<GamePage> {
       final local = await LocalStore.open();
       final progress = ProgressStore(local.values, local.write);
       final mode = progress.mode;
+      final sound = GameSound(
+        enabled: local.values['prisma-pour-sound'] != 'off',
+      );
       if (!mounted) return;
       setState(() {
+        _local = local;
+        _sound = sound;
         _progress = progress;
         _ranking = LeaderboardService(local);
         _session = progress.load(mode);
@@ -60,7 +69,7 @@ class _GamePageState extends State<GamePage> {
         _won = _session!.isSolved;
         if (_won) {
           _winStatus =
-              '${_session!.moves} movimentos · '
+              'Desafio ${_session!.level + 1} resolvido em ${_session!.moves} movimentos · '
               '${_session!.score(DateTime.now().millisecondsSinceEpoch) ?? '—'} pontos locais.';
         }
       });
@@ -84,6 +93,23 @@ class _GamePageState extends State<GamePage> {
         }
       }
     }
+  }
+
+  void _play(String cue) {
+    final sound = _sound;
+    if (sound != null) unawaited(sound.play(cue));
+  }
+
+  void _toggleSound() {
+    final sound = _sound;
+    if (sound == null) return;
+    setState(() => sound.enabled = !sound.enabled);
+    unawaited(
+      _local!
+          .write('prisma-pour-sound', sound.enabled ? 'on' : 'off')
+          .catchError((Object _) {}),
+    );
+    if (sound.enabled) _play('select');
   }
 
   void _startRun() {
@@ -123,10 +149,12 @@ class _GamePageState extends State<GamePage> {
     if (_busy || _won) return;
     if (_selected == null) {
       if (session.board[index].isEmpty) {
+        _play('error');
         setState(() => _message = 'Escolha um frasco com líquido.');
         return;
       }
       _startRun();
+      _play('select');
       setState(() {
         _selected = index;
         _message = 'Escolha o destino.';
@@ -135,11 +163,13 @@ class _GamePageState extends State<GamePage> {
     }
     final from = _selected!;
     if (from == index) {
+      _play('select');
       setState(() => _selected = null);
       return;
     }
     final result = game.move(session.board, from, index);
     if (result == null) {
+      _play(session.board[index].isEmpty ? 'error' : 'select');
       setState(() {
         _selected = session.board[index].isEmpty ? from : index;
         _message = 'Esse destino não combina.';
@@ -152,6 +182,17 @@ class _GamePageState extends State<GamePage> {
       _pourTo = index;
       _pourAmount = result.amount;
     });
+    unawaited(
+      Future<void>.delayed(const Duration(milliseconds: 310), () {
+        if (mounted &&
+            identical(_session, session) &&
+            _busy &&
+            _pourFrom == from &&
+            _pourTo == index) {
+          _play('pour');
+        }
+      }),
+    );
     await Future<void>.delayed(_pourDuration);
     if (!mounted || !identical(_session, session)) return;
     final completed =
@@ -167,6 +208,7 @@ class _GamePageState extends State<GamePage> {
     });
     await _save();
     if (completed) {
+      if (mounted && identical(_session, session)) _play('seal');
       await Future<void>.delayed(const Duration(milliseconds: 690));
     }
     if (!mounted || !identical(_session, session)) return;
@@ -184,10 +226,11 @@ class _GamePageState extends State<GamePage> {
     final run = session.run;
     if (run.endedAt != 0) return;
     run.endedAt = DateTime.now().millisecondsSinceEpoch;
+    _play('win');
     setState(() {
       _won = true;
       _winStatus =
-          '${session.moves} movimentos · ${session.score(run.endedAt) ?? '—'} pontos locais.';
+          'Desafio ${session.level + 1} resolvido em ${session.moves} movimentos · ${session.score(run.endedAt) ?? '—'} pontos locais.';
     });
     await _save();
     if (_ranking!.client.identity == null) {
@@ -269,6 +312,7 @@ class _GamePageState extends State<GamePage> {
       }
       _startRun();
       session.hint();
+      _play('select');
       setState(() {
         _selected = route.first[0];
         _message =
@@ -290,7 +334,7 @@ class _GamePageState extends State<GamePage> {
       _won = _session!.isSolved;
       if (_won) {
         _winStatus =
-            '${_session!.moves} movimentos · '
+            'Desafio ${_session!.level + 1} resolvido em ${_session!.moves} movimentos · '
             '${_session!.score(DateTime.now().millisecondsSinceEpoch) ?? '—'} pontos locais.';
       }
       _message = mode == 'desafio' ? 'Modo Desafio.' : 'Modo Casual.';
@@ -352,6 +396,7 @@ class _GamePageState extends State<GamePage> {
   @override
   void dispose() {
     _clock?.cancel();
+    if (_sound != null) unawaited(_sound!.dispose());
     _name.dispose();
     _ranking?.close();
     super.dispose();
@@ -722,273 +767,284 @@ class _GamePageState extends State<GamePage> {
     final seconds = elapsed ~/ 1000;
     return Scaffold(
       backgroundColor: _background,
-      body: Container(
-        key: const ValueKey('game-backdrop'),
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-.85, -.9),
-            radius: 1.65,
-            colors: [Color(0xff24424a), Color(0xff122a31), Color(0xff0d1c25)],
-            stops: [0, .48, 1],
-          ),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 26, 18, 20),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.local_bar_outlined,
-                            color: accent,
-                            size: 38,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+      body: Stack(
+        children: [
+          ExcludeSemantics(
+            excluding: _won,
+            child: Container(
+              key: const ValueKey('game-backdrop'),
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(-.85, -.9),
+                  radius: 1.65,
+                  colors: [
+                    Color(0xff24424a),
+                    Color(0xff122a31),
+                    Color(0xff0d1c25),
+                  ],
+                  stops: [0, .48, 1],
+                ),
+              ),
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 960),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 26, 18, 20),
+                        child: Column(
+                          children: [
+                            Row(
                               children: [
-                                const Text(
-                                  'UM GOLE DE LÓGICA',
-                                  style: TextStyle(
-                                    color: accent,
-                                    fontSize: 10,
-                                    letterSpacing: 2,
+                                const Icon(
+                                  Icons.local_bar_outlined,
+                                  color: accent,
+                                  size: 38,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'UM GOLE DE LÓGICA',
+                                        style: TextStyle(
+                                          color: accent,
+                                          fontSize: 10,
+                                          letterSpacing: 2,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Prisma Pour',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: ink,
+                                          fontSize: 29,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                Text(
-                                  'Prisma Pour',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: ink,
-                                    fontSize: 29,
-                                    fontWeight: FontWeight.bold,
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xff192c33),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0xff34504e),
+                                    ),
+                                  ),
+                                  child: IconButton(
+                                    tooltip: _sound?.enabled == false
+                                        ? 'Ativar som'
+                                        : 'Desativar som',
+                                    onPressed: _toggleSound,
+                                    padding: EdgeInsets.zero,
+                                    icon: Text(
+                                      _sound?.enabled == false ? '♪̸' : '♫',
+                                      style: const TextStyle(
+                                        color: ink,
+                                        fontSize: 24,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 22),
-                      Row(
-                        children: [
-                          _label(
-                            'DESAFIO',
-                            '${(session.level + 1).toString().padLeft(2, '0')} / ${total.toString().padLeft(2, '0')}',
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: LinearProgressIndicator(
-                              value: (session.level + 1) / total,
-                              backgroundColor: const Color(0xff40565a),
-                              color: accent,
-                              minHeight: 5,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          _label(
-                            'MOVIMENTOS',
-                            session.moves.toString().padLeft(2, '0'),
-                            alignRight: true,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 17),
-                      Row(
-                        children: [
-                          _pill(
-                            'Casual',
-                            session.mode == 'casual',
-                            () => _mode('casual'),
-                          ),
-                          const SizedBox(width: 7),
-                          _pill(
-                            'Desafio crescente',
-                            session.mode == 'desafio',
-                            () => _mode('desafio'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        session.mode == 'desafio'
-                            ? 'Fases cada vez mais difíceis.'
-                            : 'Jogue no seu ritmo.',
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 9,
-                        runSpacing: 0,
-                        children: [
-                          Text(
-                            'Tempo ${('${seconds ~/ 60}').padLeft(2, '0')}:${('${seconds % 60}').padLeft(2, '0')}',
-                            style: const TextStyle(color: muted),
-                          ),
-                          Text(
-                            'Pontos ${session.score(DateTime.now().millisecondsSinceEpoch) ?? '—'}',
-                            style: const TextStyle(
-                              color: accent,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => Scrollable.ensureVisible(
-                              _rankingKey.currentContext!,
-                              duration: const Duration(milliseconds: 300),
-                            ),
-                            child: const Text('Ver ranking ↓'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 11),
-                      const SizedBox(
-                        width: double.infinity,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'Faça as cores se encontrarem.',
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Toque em um frasco e depois em outro para transferir a cor.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: muted, fontSize: 13),
-                      ),
-                      const SizedBox(height: 12),
-                      _board(session),
-                      const SizedBox(height: 15),
-                      Text(
-                        _message,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: muted),
-                      ),
-                      const SizedBox(height: 11),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _busy || session.history.isEmpty
-                                  ? null
-                                  : _undo,
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
+                            const SizedBox(height: 22),
+                            Row(
+                              children: [
+                                _label(
+                                  'DESAFIO',
+                                  '${(session.level + 1).toString().padLeft(2, '0')} / ${total.toString().padLeft(2, '0')}',
                                 ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: LinearProgressIndicator(
+                                    value: (session.level + 1) / total,
+                                    backgroundColor: const Color(0xff40565a),
+                                    color: accent,
+                                    minHeight: 5,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                _label(
+                                  'MOVIMENTOS',
+                                  session.moves.toString().padLeft(2, '0'),
+                                  alignRight: true,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 17),
+                            Row(
+                              children: [
+                                _pill(
+                                  'Casual',
+                                  session.mode == 'casual',
+                                  () => _mode('casual'),
+                                ),
+                                const SizedBox(width: 7),
+                                _pill(
+                                  'Desafio crescente',
+                                  session.mode == 'desafio',
+                                  () => _mode('desafio'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              session.mode == 'desafio'
+                                  ? 'Fases cada vez mais difíceis.'
+                                  : 'Jogue no seu ritmo.',
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 12,
                               ),
-                              child: const FittedBox(
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 9,
+                              runSpacing: 0,
+                              children: [
+                                Text(
+                                  'Tempo ${('${seconds ~/ 60}').padLeft(2, '0')}:${('${seconds % 60}').padLeft(2, '0')}',
+                                  style: const TextStyle(color: muted),
+                                ),
+                                Text(
+                                  'Pontos ${session.score(DateTime.now().millisecondsSinceEpoch) ?? '—'}',
+                                  style: const TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => Scrollable.ensureVisible(
+                                    _rankingKey.currentContext!,
+                                    duration: const Duration(milliseconds: 300),
+                                  ),
+                                  child: const Text('Ver ranking ↓'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 11),
+                            const SizedBox(
+                              width: double.infinity,
+                              child: FittedBox(
                                 fit: BoxFit.scaleDown,
-                                child: Text('↶ Desfazer'),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: _busy || session.isSolved
-                                  ? null
-                                  : _hint,
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                              ),
-                              child: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('✦ Dica'),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _busy ? null : _restart,
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                              ),
-                              child: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('↻ Reiniciar'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_won)
-                        Container(
-                          margin: const EdgeInsets.only(top: 22),
-                          padding: const EdgeInsets.all(22),
-                          decoration: BoxDecoration(
-                            color: _panel,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: accent),
-                          ),
-                          child: Column(
-                            children: [
-                              const Text(
-                                '✦   ✧   ✦',
-                                style: TextStyle(color: accent, fontSize: 28),
-                              ),
-                              Text(
-                                session.level == total - 1
-                                    ? 'Você dominou as cores.'
-                                    : 'Tudo em seu lugar.',
-                                style: const TextStyle(
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _winStatus,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: muted),
-                              ),
-                              const SizedBox(height: 12),
-                              FilledButton(
-                                onPressed: _next,
                                 child: Text(
-                                  session.level == total - 1
-                                      ? 'Jogar de novo ↻'
-                                      : 'Próximo desafio →',
+                                  'Faça as cores se encontrarem.',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: 5),
+                            const Text(
+                              'Toque em um frasco e depois em outro para transferir a cor.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                            const SizedBox(height: 12),
+                            _board(session),
+                            const SizedBox(height: 15),
+                            Text(
+                              _message,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: muted),
+                            ),
+                            const SizedBox(height: 11),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: _busy || session.history.isEmpty
+                                        ? null
+                                        : _undo,
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                    ),
+                                    child: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('↶ Desfazer'),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed: _busy || session.isSolved
+                                        ? null
+                                        : _hint,
+                                    style: FilledButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                    ),
+                                    child: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('✦ Dica'),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: _busy ? null : _restart,
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                    ),
+                                    child: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('↻ Reiniciar'),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            _leaderboard(),
+                            const SizedBox(height: 25),
+                            const Text(
+                              'Feito para pensar, sem pressa.',
+                              style: TextStyle(color: muted, fontSize: 11),
+                            ),
+                          ],
                         ),
-                      _leaderboard(),
-                      const SizedBox(height: 25),
-                      const Text(
-                        'Feito para pensar, sem pressa.',
-                        style: TextStyle(color: muted, fontSize: 11),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
+          if (_won)
+            Positioned.fill(
+              child: WinOverlay(
+                title: session.level == total - 1
+                    ? 'Você dominou as cores.'
+                    : 'Tudo em seu lugar.',
+                copy: _winStatus,
+                nextLabel: session.level == total - 1
+                    ? 'Jogar de novo ↻'
+                    : 'Próximo desafio →',
+                onNext: _next,
+              ),
+            ),
+        ],
       ),
     );
   }
