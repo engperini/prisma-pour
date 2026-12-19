@@ -1,6 +1,10 @@
+import 'dart:convert';
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prisma_pour/main.dart';
+import 'package:prisma_pour/game/logic.dart' as game;
 import 'package:prisma_pour/ui/bottle.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +20,58 @@ Future<void> openSettings(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'na última fase do Desafio o despejo não repinta a grade estática',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final levels = game.modeLevels('desafio');
+      final board = levels.last;
+      SharedPreferences.setMockInitialValues({
+        'prisma-pour-mode': 'desafio',
+        'prisma-pour-sound': 'off',
+        'prisma-pour-save-desafio': jsonEncode({
+          'level': levels.length - 1,
+          'board': board,
+          'moves': 0,
+        }),
+      });
+      await tester.pumpWidget(const PrismaPourApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Desafio crescente'));
+      await tester.pumpAndSettle();
+      expect(find.text('08 / 08'), findsOneWidget);
+      expect(find.byType(BottleTile), findsNWidgets(board.length));
+      await tester.tap(find.byKey(const ValueKey('bottle-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bottle-7')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final rack = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('static-bottle-rack')),
+      );
+      final layer = rack.debugLayer! as OffsetLayer;
+      final staticPaint = layer.firstChild;
+      expect(staticPaint, isNotNull);
+      final symmetricPaints = rack.debugSymmetricPaintCount;
+      final asymmetricPaints = rack.debugAsymmetricPaintCount;
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(layer.firstChild, same(staticPaint));
+        expect(rack.debugSymmetricPaintCount, symmetricPaints);
+      }
+      expect(rack.debugAsymmetricPaintCount, greaterThan(asymmetricPaints));
+      await tester.pump(const Duration(milliseconds: 950));
+      final target = tester.widget<BottleTile>(
+        find.byKey(const ValueKey('bottle-7')),
+      );
+      expect(target.layers, game.move(board, 0, 7)!.board[7]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'menu e partida são telas distintas e o Voltar do sistema preserva o jogo',

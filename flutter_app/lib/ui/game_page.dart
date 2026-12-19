@@ -488,33 +488,36 @@ class _GamePageState extends State<GamePage> {
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 20,
-                children: [
-                  for (var i = 0; i < count; i++)
-                    SizedBox(
-                      width: tileWidth,
-                      height: height,
-                      child: Opacity(
-                        opacity: _pourFrom == i ? 0 : 1,
-                        child: BottleTile(
-                          key: ValueKey('bottle-$i'),
-                          index: i,
-                          layers: session.board[i],
-                          selected: _selected == i,
-                          corkVisible: _corkLanding != i,
-                          hideTopRun:
-                              _pourFrom != null &&
-                              _pourTo == i &&
-                              session.board[i].isNotEmpty &&
-                              session.board[i].last ==
-                                  session.board[_pourFrom!].last,
-                          onTap: _busy ? null : () => _choose(i),
+              RepaintBoundary(
+                key: const ValueKey('static-bottle-rack'),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 20,
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      SizedBox(
+                        width: tileWidth,
+                        height: height,
+                        child: Opacity(
+                          opacity: _pourFrom == i ? 0 : 1,
+                          child: BottleTile(
+                            key: ValueKey('bottle-$i'),
+                            index: i,
+                            layers: session.board[i],
+                            selected: _selected == i,
+                            corkVisible: _corkLanding != i,
+                            hideTopRun:
+                                _pourFrom != null &&
+                                _pourTo == i &&
+                                session.board[i].isNotEmpty &&
+                                session.board[i].last ==
+                                    session.board[_pourFrom!].last,
+                            onTap: _busy ? null : () => _choose(i),
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               if (_pourFrom != null && _pourTo != null)
                 Positioned.fill(

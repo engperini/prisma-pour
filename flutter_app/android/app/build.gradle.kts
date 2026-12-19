@@ -22,6 +22,13 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Direct GitHub download only; keep the Play bundle universal.
+        if (System.getenv("PRISMA_ARM64_ONLY") == "1") {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
+        }
     }
 
     signingConfigs {
