@@ -21,6 +21,39 @@ Future<void> openSettings(WidgetTester tester) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Especialista esconde as camadas e revela a nova superfície', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desafio Especialista'));
+    await tester.pumpAndSettle();
+    expect(find.text('01 / 05'), findsOneWidget);
+    final first = find.byKey(const ValueKey('bottle-0'));
+    expect(
+      find.descendant(
+        of: first,
+        matching: find.bySemanticsLabel(RegExp('oculta')),
+      ),
+      findsOneWidget,
+    );
+    final target = find.byKey(const ValueKey('bottle-4'));
+    await tester.tap(first);
+    await tester.tap(target);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(tester.widget<BottleTile>(target).layers, [1]);
+    expect(
+      find.descendant(
+        of: first,
+        matching: find.bySemanticsLabel(RegExp('Frasco 1: .*Coral')),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'na última fase do Desafio o despejo não repinta a grade estática',
     (tester) async {

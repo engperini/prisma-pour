@@ -101,7 +101,7 @@ class _GamePageState extends State<GamePage> {
         _progress = progress;
         _ranking = LeaderboardService(local);
         _session = progress.load(mode);
-        _rankMode = mode;
+        if (mode != game.expertMode) _rankMode = mode;
         _won = _session!.isSolved;
         if (_won) {
           _winStatus =
@@ -154,7 +154,7 @@ class _GamePageState extends State<GamePage> {
     if (run.startedAt != 0 || !run.eligible) return;
     run.startedAt = DateTime.now().millisecondsSinceEpoch;
     final ranking = _ranking!;
-    if (ranking.client.identity != null) {
+    if (session.mode != game.expertMode && ranking.client.identity != null) {
       final pending = ranking.client
           .start(session.mode, session.level)
           .then((data) async {
@@ -270,10 +270,12 @@ class _GamePageState extends State<GamePage> {
     setState(() {
       _won = true;
       _winStatus =
-          'Desafio ${session.level + 1} resolvido em ${session.moves} movimentos · ${session.score(run.endedAt) ?? '—'} pontos locais.';
+          'Desafio ${session.level + 1} resolvido em ${session.moves} movimentos'
+          '${session.mode == game.expertMode ? '.' : ' · ${session.score(run.endedAt) ?? '—'} pontos locais.'}';
     });
     await _save();
     if (!mounted) return;
+    if (session.mode == game.expertMode) return;
     if (_ranking!.client.identity == null) {
       if (identical(_session, session)) {
         setState(
@@ -374,7 +376,7 @@ class _GamePageState extends State<GamePage> {
     if (!mounted) return;
     setState(() {
       _session = _progress!.load(mode);
-      _rankMode = mode;
+      if (mode != game.expertMode) _rankMode = mode;
       _selected = null;
       _won = _session!.isSolved;
       if (_won) {
@@ -382,7 +384,9 @@ class _GamePageState extends State<GamePage> {
             'Desafio ${_session!.level + 1} resolvido em ${_session!.moves} movimentos · '
             '${_session!.score(DateTime.now().millisecondsSinceEpoch) ?? '—'} pontos locais.';
       }
-      _message = mode == 'desafio' ? 'Modo Desafio.' : 'Modo Casual.';
+      _message = mode == game.expertMode
+          ? 'Despeje para revelar as camadas.'
+          : 'Modo ${_modeTitle(mode)}.';
     });
     _readRanking();
   }
@@ -463,6 +467,22 @@ class _GamePageState extends State<GamePage> {
     ),
   );
 
+  String _modeTitle(String mode) => switch (mode) {
+    game.expertMode => 'Desafio Especialista',
+    'desafio' => 'Desafio crescente',
+    _ => 'Casual',
+  };
+
+  int _hidden(GameSession session, int index) {
+    final tube = session.board[index];
+    if (session.mode != game.expertMode ||
+        tube.length < 2 ||
+        (tube.length == game.capacity && tube.every((c) => c == tube.first))) {
+      return 0;
+    }
+    return tube.length - 1;
+  }
+
   Widget _board(GameSession session, double availableHeight) {
     final count = session.board.length;
     final columns = count > 6 ? 4 : 3;
@@ -504,6 +524,7 @@ class _GamePageState extends State<GamePage> {
                             key: ValueKey('bottle-$i'),
                             index: i,
                             layers: session.board[i],
+                            hidden: _hidden(session, i),
                             selected: _selected == i,
                             corkVisible: _corkLanding != i,
                             hideTopRun:
@@ -606,6 +627,7 @@ class _GamePageState extends State<GamePage> {
                                   painter: BottlePainter(
                                     session.board[_pourFrom!],
                                     corkVisible: false,
+                                    hidden: _hidden(session, _pourFrom!),
                                     drainAmount: _pourAmount!,
                                     drainProgress: pourFillProgress(t),
                                   ),
@@ -795,6 +817,13 @@ class _GamePageState extends State<GamePage> {
         icon: const Icon(Icons.auto_graph_rounded),
         label: const Text('Desafio crescente'),
       ),
+      OutlinedButton.icon(
+        onPressed: _openingGame || (_busy && session.mode != game.expertMode)
+            ? null
+            : () => _enterGame(game.expertMode),
+        icon: const Icon(Icons.visibility_off_outlined),
+        label: const Text('Desafio Especialista'),
+      ),
       if (_message == 'Não foi possível abrir esse modo.') Text(_message),
       const SizedBox(height: 24),
       _menuItem(Icons.emoji_events_outlined, 'Ranking', PrismaScreen.ranking),
@@ -818,7 +847,7 @@ class _GamePageState extends State<GamePage> {
   Widget _stats(GameSession current) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final mode in ['casual', 'desafio'])
+      for (final mode in ['casual', 'desafio', game.expertMode])
         _modeStats(mode == current.mode ? current : _progress!.load(mode)),
     ],
   );
@@ -829,7 +858,7 @@ class _GamePageState extends State<GamePage> {
     return Card(
       color: _panel,
       child: ListTile(
-        title: Text(session.mode == 'casual' ? 'Casual' : 'Desafio crescente'),
+        title: Text(_modeTitle(session.mode)),
         subtitle: Text(
           'Fase ${session.level + 1} de $total · '
           '${session.moves} movimentos · ${points ?? '—'} pontos da partida',
@@ -927,7 +956,7 @@ class _GamePageState extends State<GamePage> {
             _backButton(),
             Expanded(
               child: Text(
-                session.mode == 'casual' ? 'Casual' : 'Desafio crescente',
+                _modeTitle(session.mode),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.bold),

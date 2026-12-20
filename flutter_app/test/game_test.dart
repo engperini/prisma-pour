@@ -412,7 +412,7 @@ void main() {
         ], expectedFirstHints[1]),
     'first hint matches original JS solver on all 13 boards',
   );
-  for (final levels in [game.levels, game.challengeLevels]) {
+  for (final levels in [game.levels, game.challengeLevels, game.expertLevels]) {
     for (var level = 0; level < levels.length; level++) {
       var state = game.copy(levels[level]);
       final route = game.solve(state);

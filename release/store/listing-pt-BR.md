@@ -8,7 +8,8 @@ Descrição completa:
 Prisma Pour é um quebra-cabeça de cores para jogar no seu ritmo. Toque em um frasco e escolha outro para transferir as camadas de cor. Cada frasco comporta até quatro camadas; complete todos com uma cor só para vencer.
 
 • Casual: cinco fases para experimentar sem pressa.
-• Desafio: oito fases com dificuldade crescente.
+• Desafio crescente: oito fases com dificuldade crescente.
+• Desafio Especialista: cinco fases com camadas ocultas que se revelam durante o jogo. O progresso é local e separado dos rankings Casual e Desafio crescente.
 • Dicas e desfazer ajudam você a encontrar um novo caminho.
 • Confira seus pontos e compare o placar diário e o recorde histórico em cada modo.
 

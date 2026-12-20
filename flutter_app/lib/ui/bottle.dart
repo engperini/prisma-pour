@@ -16,10 +16,12 @@ Color colorHex(String hex) =>
 typedef BottleRun = ({int color, int start, int count});
 
 /// Contiguous equal colors behave like one liquid volume, not separate strips.
-List<BottleRun> liquidRuns(List<int> layers) {
+List<BottleRun> liquidRuns(List<int> layers, {int hidden = 0}) {
   final runs = <BottleRun>[];
   for (var i = 0; i < layers.length; i++) {
-    if (runs.isNotEmpty && runs.last.color == layers[i]) {
+    if (i < hidden) {
+      runs.add((color: -1, start: i, count: 1));
+    } else if (runs.isNotEmpty && runs.last.color == layers[i]) {
       final last = runs.removeLast();
       runs.add((color: last.color, start: last.start, count: last.count + 1));
     } else {
@@ -116,12 +118,14 @@ class BottlePainter extends CustomPainter {
     this.drainAmount = 0,
     this.drainProgress = 0,
     this.hideTopRun = false,
+    this.hidden = 0,
   });
   final List<int> layers;
   final bool corkVisible;
   final int drainAmount;
   final double drainProgress;
   final bool hideTopRun;
+  final int hidden;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -146,9 +150,8 @@ class BottlePainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(bottleInterior(size));
     final layerHeight = size.height * 44 / 226;
-    for (final run in liquidRuns(layers)) {
+    for (final run in liquidRuns(layers, hidden: hidden)) {
       if (hideTopRun && run.start + run.count == layers.length) continue;
-      final c = game.palette[run.color];
       final spent = run.start + run.count == layers.length
           ? layerHeight * drainAmount * pourRise(drainProgress)
           : 0.0;
@@ -159,6 +162,32 @@ class BottlePainter extends CustomPainter {
         width - 8,
         layerHeight * run.count - spent + 1,
       );
+      if (run.color == -1) {
+        canvas.drawRect(rect, Paint()..color = const Color(0xff253247));
+        final mark = TextPainter(
+          text: const TextSpan(
+            text: '?',
+            style: TextStyle(
+              color: muted,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        mark.paint(
+          canvas,
+          rect.center - Offset(mark.width / 2, mark.height / 2),
+        );
+        mark.dispose();
+        canvas.drawLine(
+          rect.bottomLeft,
+          rect.bottomRight,
+          Paint()..color = const Color(0xff3d4d65),
+        );
+        continue;
+      }
+      final c = game.palette[run.color];
       canvas.drawRect(
         rect,
         Paint()
@@ -216,6 +245,7 @@ class BottlePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant BottlePainter oldDelegate) =>
+      hidden != oldDelegate.hidden ||
       corkVisible != oldDelegate.corkVisible ||
       drainAmount != oldDelegate.drainAmount ||
       drainProgress != oldDelegate.drainProgress ||
@@ -467,6 +497,7 @@ class BottleTile extends StatelessWidget {
     required this.onTap,
     this.corkVisible = true,
     this.hideTopRun = false,
+    this.hidden = 0,
   });
   final int index;
   final List<int> layers;
@@ -474,13 +505,14 @@ class BottleTile extends StatelessWidget {
   final VoidCallback? onTap;
   final bool corkVisible;
   final bool hideTopRun;
+  final int hidden;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: selected,
     label:
-        'Frasco ${index + 1}: ${layers.isEmpty ? 'vazio' : layers.map((c) => game.palette[c].name).join(', ')}',
+        'Frasco ${index + 1}: ${layers.isEmpty ? 'vazio' : [for (var i = 0; i < layers.length; i++) i < hidden ? 'camada oculta' : game.palette[layers[i]].name].join(', ')}',
     child: GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -505,6 +537,7 @@ class BottleTile extends StatelessWidget {
                   layers,
                   corkVisible: corkVisible,
                   hideTopRun: hideTopRun,
+                  hidden: hidden,
                 ),
               ),
             ),

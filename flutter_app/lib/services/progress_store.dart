@@ -10,10 +10,16 @@ class ProgressStore {
   final Map<String, String> values;
   final Future<void> Function(String key, String value) persist;
 
-  String get mode =>
-      values['prisma-pour-mode'] == 'desafio' ? 'desafio' : 'casual';
+  String get mode => values['prisma-pour-flutter-mode'] == game.expertMode
+      ? game.expertMode
+      : values['prisma-pour-mode'] == 'desafio'
+      ? 'desafio'
+      : 'casual';
 
-  Future<void> selectMode(String mode) => _write('prisma-pour-mode', mode);
+  Future<void> selectMode(String mode) async {
+    await _write('prisma-pour-flutter-mode', mode);
+    if (mode != game.expertMode) await _write('prisma-pour-mode', mode);
+  }
 
   Future<void> save(GameSession session) async {
     final mode = session.mode;
@@ -183,7 +189,7 @@ class GameSession {
 
   bool get isSolved => game.solved(board);
   int? score(int now) {
-    if (!run.eligible) return null;
+    if (mode == game.expertMode || !run.eligible) return null;
     final stats = replayEvents(game.modeLevels(mode)[level], run.events);
     if (stats == null) return null;
     final elapsed = run.startedAt == 0
