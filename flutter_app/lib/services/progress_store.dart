@@ -30,6 +30,7 @@ class ProgressStore {
           'level': session.level,
           'board': session.board,
           'moves': session.moves,
+          if (mode == game.expertMode) 'hiddenMasks': session.hiddenMasks,
         }),
       ),
       saveRun(session.run, mode),
@@ -63,6 +64,7 @@ class ProgressStore {
   GameSession load(String mode) {
     final levels = game.modeLevels(mode);
     var level = 0, moves = 0;
+    List<int>? hiddenMasks;
     game.Board board = game.copy(levels[0]);
     try {
       final raw =
@@ -73,9 +75,21 @@ class ProgressStore {
         final index = saved['level'] as int;
         if (index >= 0 && index < levels.length) {
           final candidate = _parseBoard(saved['board']);
-          if (candidate != null && _sameContents(candidate, levels[index])) {
+          final collectors = game.collectorsFor(mode, index);
+          if (candidate != null &&
+              _sameContents(candidate, levels[index], collectors)) {
             level = index;
             board = candidate;
+            if (mode == game.expertMode) {
+              final masks = saved['hiddenMasks'];
+              if (masks is List &&
+                  masks.length == board.length &&
+                  masks.every(
+                    (v) => v is int && v >= 0 && v < (1 << game.capacity),
+                  )) {
+                hiddenMasks = masks.cast<int>().toList();
+              }
+            }
             if (saved['moves'] is int && saved['moves'] >= 0) {
               moves = saved['moves'] as int;
             }
@@ -100,7 +114,11 @@ class ProgressStore {
           if (item is! Map) throw const FormatException('Invalid event');
           events.add(Map<String, dynamic>.from(item));
         }
-        final replay = replayEvents(levels[level], events);
+        final replay = replayEvents(
+          levels[level],
+          events,
+          collectors: game.collectorsFor(mode, level),
+        );
         if (replay == null || !_sameBoard(replay.board, board)) {
           run = GameRun(level, eligible: false);
         } else {
@@ -119,7 +137,41 @@ class ProgressStore {
       // A saved board without verifiable replay is playable but not ranked.
       run = GameRun(level, eligible: _sameBoard(board, levels[level]));
     }
-    return GameSession(mode, level, board, moves, run);
+    final session = GameSession(mode, level, board, moves, run);
+    if (mode == game.expertMode) {
+      if (hiddenMasks != null) {
+        session.hiddenMasks = hiddenMasks;
+      } else if (run.events.isNotEmpty) {
+        final replay = GameSession(
+          mode,
+          level,
+          game.copy(levels[level]),
+          0,
+          GameRun(level, eligible: false),
+        );
+        for (final event in run.events) {
+          if (event['type'] == 'move') {
+            replay.pour(event['from'] as int, event['to'] as int);
+          }
+          if (event['type'] == 'undo') replay.undo();
+        }
+        session.hiddenMasks = replay.hiddenMasks;
+      } else {
+        for (var i = 0; i < board.length; i++) {
+          var common = 0;
+          while (common < board[i].length &&
+              common < levels[level][i].length &&
+              board[i][common] == levels[level][i][common]) {
+            common++;
+          }
+          session.hiddenMasks[i] &= (1 << common) - 1;
+        }
+      }
+      for (var i = 0; i < board.length; i++) {
+        session.reveal(i);
+      }
+    }
+    return session;
   }
 }
 
@@ -130,13 +182,15 @@ game.Board? _parseBoard(Object? value) {
     if (tube is! List || tube.any((color) => color is! int)) return null;
     board.add(List<int>.from(tube));
   }
-  return game.validBoard(board) ? board : null;
+  return board;
 }
 
 bool _sameBoard(game.Board a, game.Board b) => jsonEncode(a) == jsonEncode(b);
 
-bool _sameContents(game.Board a, game.Board b) {
-  if (a.length != b.length || !game.validBoard(a)) return false;
+bool _sameContents(game.Board a, game.Board b, Map<int, int> collectors) {
+  if (a.length != b.length || !game.validBoard(a, collectors: collectors)) {
+    return false;
+  }
   final left = a.expand((e) => e).toList()..sort();
   final right = b.expand((e) => e).toList()..sort();
   return jsonEncode(left) == jsonEncode(right);
@@ -179,7 +233,37 @@ class GameRun {
 }
 
 class GameSession {
-  GameSession(this.mode, this.level, this.board, this.moves, this.run);
+  GameSession(this.mode, this.level, this.board, this.moves, this.run) {
+    _resetMasks();
+  }
+  late List<int> hiddenMasks;
+
+  Map<int, int> get collectors => game.collectorsFor(mode, level);
+  int capacityAt(int index) => game.tubeCapacity(collectors, index);
+
+  void _resetMasks() {
+    final initial = game.modeLevels(mode)[level];
+    hiddenMasks = [
+      for (var i = 0; i < initial.length; i++)
+        mode == game.expertMode &&
+                initial[i].length > 1 &&
+                !collectors.containsKey(i)
+            ? ((1 << (initial[i].length - 1)) - 1) &
+                  (collectors.isEmpty ? -1 : ~1)
+            : 0,
+    ];
+  }
+
+  void reveal(int index) {
+    final tube = board[index];
+    hiddenMasks[index] &=
+        tube.length < 2 ||
+            (tube.length == capacityAt(index) &&
+                tube.every((c) => c == tube.first))
+        ? 0
+        : (1 << (tube.length - 1)) - 1;
+  }
+
   final String mode;
   int level;
   game.Board board;
@@ -187,7 +271,7 @@ class GameSession {
   GameRun run;
   final List<game.Board> history = [];
 
-  bool get isSolved => game.solved(board);
+  bool get isSolved => game.solved(board, collectors: collectors);
   int? score(int now) {
     if (mode == game.expertMode || !run.eligible) return null;
     final stats = replayEvents(game.modeLevels(mode)[level], run.events);
@@ -210,10 +294,14 @@ class GameSession {
 
   game.PourResult? pour(int from, int to) {
     if (isSolved) return null;
-    final result = game.move(board, from, to);
+    final result = game.move(board, from, to, collectors: collectors);
     if (result == null) return null;
     history.add(game.copy(board));
     board = result.board;
+    if (mode == game.expertMode) {
+      reveal(from);
+      reveal(to);
+    }
     moves++;
     run.record({'type': 'move', 'from': from, 'to': to});
     return result;
@@ -237,5 +325,6 @@ class GameSession {
     moves = 0;
     history.clear();
     run = GameRun(next);
+    _resetMasks();
   }
 }

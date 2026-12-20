@@ -138,7 +138,7 @@ const challengeLevels = <Board>[
 ];
 
 const expertMode = 'especialista';
-const expertLevels = <Board>[
+const _originalExpertLevels = <Board>[
   [
     [1, 3, 0, 1],
     [3, 0, 0, 3],
@@ -189,6 +189,25 @@ const expertLevels = <Board>[
   ],
 ];
 
+final expertLevels = List<Board>.unmodifiable([
+  ..._originalExpertLevels,
+  [
+    ..._originalExpertLevels[2],
+    const [0, 0, 0, 0],
+    const [1, 1, 1, 1],
+  ],
+]);
+
+const tallCapacity = 8;
+const tallLevel = 5;
+const tallCollectors = <int, int>{8: 0, 9: 1};
+
+Map<int, int> collectorsFor(String mode, int level) =>
+    mode == expertMode && level == tallLevel ? tallCollectors : const {};
+
+int tubeCapacity(Map<int, int> collectors, int index) =>
+    collectors.containsKey(index) ? tallCapacity : capacity;
+
 List<Board> modeLevels(String mode) => switch (mode) {
   'desafio' => challengeLevels,
   expertMode => expertLevels,
@@ -214,7 +233,12 @@ class PourResult {
   const PourResult(this.board, this.amount, this.color);
 }
 
-PourResult? move(Board board, int from, int to) {
+PourResult? move(
+  Board board,
+  int from,
+  int to, {
+  Map<int, int> collectors = const {},
+}) {
   if (from < 0 ||
       to < 0 ||
       from >= board.length ||
@@ -223,14 +247,17 @@ PourResult? move(Board board, int from, int to) {
     return null;
   }
   final src = board[from], dst = board[to];
+  final limit = tubeCapacity(collectors, to);
   if (src.isEmpty ||
-      dst.length >= capacity ||
+      collectors.containsKey(from) ||
+      (collectors.containsKey(to) && collectors[to] != src.last) ||
+      dst.length >= limit ||
       (dst.isNotEmpty && dst.last != src.last)) {
     return null;
   }
-  final amount = countRun(src) < capacity - dst.length
+  final amount = countRun(src) < limit - dst.length
       ? countRun(src)
-      : capacity - dst.length;
+      : limit - dst.length;
   if (amount < 1) return null;
   final next = copy(board);
   next[to].addAll(next[from].sublist(src.length - amount));
@@ -238,23 +265,42 @@ PourResult? move(Board board, int from, int to) {
   return PourResult(next, amount, src.last);
 }
 
-bool solved(Board board) => board.every(
-  (tube) =>
-      tube.isEmpty ||
-      (tube.length == capacity && tube.every((color) => color == tube.first)),
-);
+bool solved(Board board, {Map<int, int> collectors = const {}}) {
+  for (var i = 0; i < board.length; i++) {
+    final tube = board[i];
+    final color = collectors[i];
+    if (color == null && tube.isEmpty) continue;
+    if (tube.length != tubeCapacity(collectors, i) ||
+        !tube.every((c) => c == (color ?? tube.first))) {
+      return false;
+    }
+  }
+  return true;
+}
 
-bool validBoard(Board board) {
+bool validBoard(Board board, {Map<int, int> collectors = const {}}) {
   if (board.length < 3) return false;
   final counts = <int, int>{};
-  for (final tube in board) {
-    if (tube.length > capacity) return false;
+  if (collectors.keys.any((i) => i < 0 || i >= board.length)) return false;
+  for (var i = 0; i < board.length; i++) {
+    final tube = board[i];
+    final target = collectors[i];
+    if (tube.length > tubeCapacity(collectors, i) ||
+        (target != null && tube.any((c) => c != target))) {
+      return false;
+    }
     for (final color in tube) {
       if (color < 0 || color >= palette.length) return false;
       counts[color] = (counts[color] ?? 0) + 1;
     }
   }
-  return counts.isNotEmpty && counts.values.every((n) => n == capacity);
+  return counts.isNotEmpty &&
+      collectors.values.every(counts.containsKey) &&
+      counts.entries.every(
+        (p) =>
+            p.value ==
+            (collectors.containsValue(p.key) ? tallCapacity : capacity),
+      );
 }
 
 int _runs(Board board) {
@@ -279,9 +325,12 @@ Difficulty difficulty(Board board) {
 }
 
 // Tube order does not change the puzzle's reachable states.
-String _key(Board board) {
-  final tubes = [for (final tube in board) tube.join()]..sort();
-  return tubes.join('|');
+String _key(Board board, Map<int, int> collectors) {
+  final tubes = [
+    for (var i = 0; i < board.length; i++)
+      if (!collectors.containsKey(i)) board[i].join(),
+  ]..sort();
+  return [...tubes, for (final i in collectors.keys) board[i].join()].join('|');
 }
 
 class _SearchNode {
@@ -329,17 +378,26 @@ class _MinHeap {
 }
 
 /// JS-compatible weighted best-first hint route, or null if invalid/exhausted.
-List<List<int>>? solve(Board board, {int maxStates = 140000}) {
-  if (!validBoard(board)) return null;
-  if (solved(board)) return [];
+List<List<int>>? solve(
+  Board board, {
+  int maxStates = 140000,
+  Map<int, int> collectors = const {},
+}) {
+  if (!validBoard(board, collectors: collectors)) return null;
+  if (solved(board, collectors: collectors)) return [];
   final colors = difficulty(board).colors;
   final heap = _MinHeap();
-  final seen = <String, int>{_key(board): 0};
+  final seen = <String, int>{_key(board, collectors): 0};
   heap.push(_SearchNode(board, [], 0, 2 * (_runs(board) - colors)));
   while (heap.isNotEmpty && seen.length < maxStates) {
     final node = heap.pop();
     final state = node.state;
-    if (seen[_key(state)]! < node.cost) continue;
+    if (seen[_key(state, collectors)]! < node.cost) continue;
+    var firstEmpty = 0;
+    while (firstEmpty < state.length &&
+        (state[firstEmpty].isNotEmpty || collectors.containsKey(firstEmpty))) {
+      firstEmpty++;
+    }
     for (var from = 0; from < state.length; from++) {
       final source = state[from];
       if (source.isEmpty) continue;
@@ -351,18 +409,18 @@ List<List<int>>? solve(Board board, {int maxStates = 140000}) {
                 countRun(source) == capacity)) {
           continue;
         }
-        if (target.isEmpty && state.indexWhere((tube) => tube.isEmpty) != to) {
+        if (target.isEmpty && !collectors.containsKey(to) && firstEmpty != to) {
           continue;
         }
-        final result = move(state, from, to);
+        final result = move(state, from, to, collectors: collectors);
         if (result == null) continue;
         final next = result.board;
         final route = [
           ...node.route,
           [from, to],
         ];
-        if (solved(next)) return route;
-        final canonical = _key(next);
+        if (solved(next, collectors: collectors)) return route;
+        final canonical = _key(next, collectors);
         final nextCost = node.cost + 1;
         if ((seen[canonical] ?? 0x1fffffffffffff) <= nextCost) continue;
         seen[canonical] = nextCost;

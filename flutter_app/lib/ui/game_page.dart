@@ -184,6 +184,12 @@ class _GamePageState extends State<GamePage> {
     final session = _session!;
     if (_busy || _won) return;
     if (_selected == null) {
+      if (session.collectors.containsKey(index)) {
+        setState(
+          () => _message = 'O coletor só recebe líquido da própria cor.',
+        );
+        return;
+      }
       if (session.board[index].isEmpty) {
         _play('error');
         setState(() => _message = 'Escolha um frasco com líquido.');
@@ -203,7 +209,12 @@ class _GamePageState extends State<GamePage> {
       setState(() => _selected = null);
       return;
     }
-    final result = game.move(session.board, from, index);
+    final result = game.move(
+      session.board,
+      from,
+      index,
+      collectors: session.collectors,
+    );
     if (result == null) {
       _play(session.board[index].isEmpty ? 'error' : 'select');
       setState(() {
@@ -232,7 +243,7 @@ class _GamePageState extends State<GamePage> {
     await Future<void>.delayed(_pourDuration);
     if (!mounted || !identical(_session, session)) return;
     final completed =
-        result.board[index].length == game.capacity &&
+        result.board[index].length == session.capacityAt(index) &&
         result.board[index].every((c) => c == result.color);
     setState(() {
       session.pour(from, index);
@@ -351,7 +362,7 @@ class _GamePageState extends State<GamePage> {
     setState(() => _message = 'Procurando um caminho…');
     Future<void>.delayed(const Duration(milliseconds: 20), () {
       if (!mounted || !identical(_session, session)) return;
-      final route = game.solve(session.board);
+      final route = game.solve(session.board, collectors: session.collectors);
       if (!mounted || !identical(_session, session)) return;
       if (route == null || route.isEmpty) {
         setState(() => _message = 'Sem dica rápida. Desfaça ou reinicie.');
@@ -473,16 +484,6 @@ class _GamePageState extends State<GamePage> {
     _ => 'Casual',
   };
 
-  int _hidden(GameSession session, int index) {
-    final tube = session.board[index];
-    if (session.mode != game.expertMode ||
-        tube.length < 2 ||
-        (tube.length == game.capacity && tube.every((c) => c == tube.first))) {
-      return 0;
-    }
-    return tube.length - 1;
-  }
-
   Widget _board(GameSession session, double availableHeight) {
     final count = session.board.length;
     final columns = count > 6 ? 4 : 3;
@@ -505,6 +506,13 @@ class _GamePageState extends State<GamePage> {
           final height = ((availableHeight - 52 - (rows - 1) * 20) / rows)
               .clamp(108.0, wide ? 208.0 : 188.0);
           final tileWidth = (constraints.maxWidth - (cols - 1) * 6) / cols;
+          double heightAt(int index) =>
+              session.collectors.isEmpty ||
+                  session.collectors.containsKey(index)
+              ? height
+              : height * .67;
+          double topAt(int index) =>
+              (index ~/ cols) * (height + 20) + height - heightAt(index);
           return Stack(
             clipBehavior: Clip.none,
             children: [
@@ -518,22 +526,26 @@ class _GamePageState extends State<GamePage> {
                       SizedBox(
                         width: tileWidth,
                         height: height,
-                        child: Opacity(
-                          opacity: _pourFrom == i ? 0 : 1,
-                          child: BottleTile(
-                            key: ValueKey('bottle-$i'),
-                            index: i,
-                            layers: session.board[i],
-                            hidden: _hidden(session, i),
-                            selected: _selected == i,
-                            corkVisible: _corkLanding != i,
-                            hideTopRun:
-                                _pourFrom != null &&
-                                _pourTo == i &&
-                                session.board[i].isNotEmpty &&
-                                session.board[i].last ==
-                                    session.board[_pourFrom!].last,
-                            onTap: _busy ? null : () => _choose(i),
+                        child: Padding(
+                          padding: EdgeInsets.only(top: height - heightAt(i)),
+                          child: Opacity(
+                            opacity: _pourFrom == i ? 0 : 1,
+                            child: BottleTile(
+                              key: ValueKey('bottle-$i'),
+                              index: i,
+                              layers: session.board[i],
+                              hidden: session.hiddenMasks[i],
+                              capacity: session.capacityAt(i),
+                              selected: _selected == i,
+                              corkVisible: _corkLanding != i,
+                              hideTopRun:
+                                  _pourFrom != null &&
+                                  _pourTo == i &&
+                                  session.board[i].isNotEmpty &&
+                                  session.board[i].last ==
+                                      session.board[_pourFrom!].last,
+                              onTap: _busy ? null : () => _choose(i),
+                            ),
                           ),
                         ),
                       ),
@@ -549,9 +561,11 @@ class _GamePageState extends State<GamePage> {
                       curve: Curves.linear,
                       builder: (context, t, child) {
                         final sourceX = (_pourFrom! % cols) * (tileWidth + 6);
-                        final sourceY = (_pourFrom! ~/ cols) * (height + 20);
+                        final sourceY = topAt(_pourFrom!);
+                        final sourceHeight = heightAt(_pourFrom!);
                         final targetX = (_pourTo! % cols) * (tileWidth + 6);
-                        final targetY = (_pourTo! ~/ cols) * (height + 20);
+                        final targetY = topAt(_pourTo!);
+                        final targetHeight = heightAt(_pourTo!);
                         final receiverX = targetX + tileWidth / 2;
                         final viewportWidth = MediaQuery.sizeOf(context).width;
                         final boardLeft =
@@ -559,15 +573,19 @@ class _GamePageState extends State<GamePage> {
                         final turn = selectPourTurn(
                           receiverX: boardLeft + receiverX,
                           viewportWidth: viewportWidth,
-                          bottleHeight: height,
+                          bottleHeight: sourceHeight,
                           sourceX: boardLeft + sourceX + tileWidth / 2,
                         );
                         final pose = pourPose(
                           t,
                           dx: targetX - sourceX,
-                          dy: targetY - sourceY,
+                          dy:
+                              targetY -
+                              sourceY +
+                              bottleRimY(targetHeight) -
+                              bottleRimY(sourceHeight),
                           width: tileWidth,
-                          height: height,
+                          height: sourceHeight,
                           turn: turn,
                         );
                         final liquid = colorHex(
@@ -577,15 +595,22 @@ class _GamePageState extends State<GamePage> {
                           sourceX +
                               tileWidth / 2 +
                               pose.x -
-                              bottleRimY(height) * math.sin(pose.angle),
+                              bottleRimY(sourceHeight) * math.sin(pose.angle),
                           sourceY +
                               pose.y +
-                              bottleRimY(height) * math.cos(pose.angle),
+                              bottleRimY(sourceHeight) * math.cos(pose.angle),
                         );
                         final receiver = Offset(
                           targetX + tileWidth / 2,
-                          targetY + bottleRimY(height),
+                          targetY + bottleRimY(targetHeight),
                         );
+                        final fill = pourFillProgress(t);
+                        final source = session.board[_pourFrom!];
+                        final remaining = source.length - _pourAmount!;
+                        final drained = pourRise(fill) >= 1;
+                        final revealMask = drained && remaining > 0
+                            ? ~(1 << (remaining - 1))
+                            : -1;
                         return Stack(
                           clipBehavior: Clip.none,
                           children: [
@@ -603,13 +628,15 @@ class _GamePageState extends State<GamePage> {
                               left: targetX,
                               top: targetY,
                               width: tileWidth,
-                              height: height,
+                              height: targetHeight,
                               child: CustomPaint(
                                 painter: PourFillPainter(
+                                  capacity: session.capacityAt(_pourTo!),
                                   layers: session.board[_pourTo!],
                                   color: session.board[_pourFrom!].last,
                                   amount: _pourAmount!,
-                                  progress: pourFillProgress(t),
+                                  progress: fill,
+                                  hidden: session.hiddenMasks[_pourTo!],
                                 ),
                               ),
                             ),
@@ -617,7 +644,7 @@ class _GamePageState extends State<GamePage> {
                               left: sourceX,
                               top: sourceY,
                               width: tileWidth,
-                              height: height,
+                              height: sourceHeight,
                               child: Transform(
                                 alignment: Alignment.topCenter,
                                 transform: Matrix4.identity()
@@ -625,11 +652,15 @@ class _GamePageState extends State<GamePage> {
                                   ..rotateZ(pose.angle),
                                 child: CustomPaint(
                                   painter: BottlePainter(
-                                    session.board[_pourFrom!],
+                                    drained
+                                        ? source.sublist(0, remaining)
+                                        : source,
                                     corkVisible: false,
-                                    hidden: _hidden(session, _pourFrom!),
-                                    drainAmount: _pourAmount!,
-                                    drainProgress: pourFillProgress(t),
+                                    hidden:
+                                        session.hiddenMasks[_pourFrom!] &
+                                        revealMask,
+                                    drainAmount: drained ? 0 : _pourAmount!,
+                                    drainProgress: fill,
                                   ),
                                 ),
                               ),
@@ -643,11 +674,13 @@ class _GamePageState extends State<GamePage> {
               if (_corkLanding != null)
                 Positioned(
                   left: (_corkLanding! % cols) * (tileWidth + 6),
-                  top: (_corkLanding! ~/ cols) * (height + 20),
+                  top: topAt(_corkLanding!),
                   width: tileWidth,
-                  height: height,
+                  height: heightAt(_corkLanding!),
                   child: IgnorePointer(
-                    child: CorkSeal(bottleSize: Size(tileWidth, height)),
+                    child: CorkSeal(
+                      bottleSize: Size(tileWidth, heightAt(_corkLanding!)),
+                    ),
                   ),
                 ),
             ],

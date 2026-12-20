@@ -415,17 +415,29 @@ void main() {
   for (final levels in [game.levels, game.challengeLevels, game.expertLevels]) {
     for (var level = 0; level < levels.length; level++) {
       var state = game.copy(levels[level]);
-      final route = game.solve(state);
+      final collectors = game.collectorsFor(
+        identical(levels, game.expertLevels) ? game.expertMode : '',
+        level,
+      );
+      final route = game.solve(state, collectors: collectors);
       check(
         route != null && route.isNotEmpty,
         'solver finds ${identical(levels, game.levels) ? 'Casual' : 'Desafio'} level $level',
       );
       for (final step in route!) {
-        final result = game.move(state, step[0], step[1]);
+        final result = game.move(
+          state,
+          step[0],
+          step[1],
+          collectors: collectors,
+        );
         check(result != null, 'solver emits legal step $step');
         state = result!.board;
       }
-      check(game.solved(state), 'solver finishes level $level');
+      check(
+        game.solved(state, collectors: collectors),
+        'solver finishes level $level',
+      );
     }
   }
 }

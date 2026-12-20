@@ -19,7 +19,7 @@ typedef BottleRun = ({int color, int start, int count});
 List<BottleRun> liquidRuns(List<int> layers, {int hidden = 0}) {
   final runs = <BottleRun>[];
   for (var i = 0; i < layers.length; i++) {
-    if (i < hidden) {
+    if ((hidden & (1 << i)) != 0) {
       runs.add((color: -1, start: i, count: 1));
     } else if (runs.isNotEmpty && runs.last.color == layers[i]) {
       final last = runs.removeLast();
@@ -119,6 +119,7 @@ class BottlePainter extends CustomPainter {
     this.drainProgress = 0,
     this.hideTopRun = false,
     this.hidden = 0,
+    this.capacity = game.capacity,
   });
   final List<int> layers;
   final bool corkVisible;
@@ -126,6 +127,7 @@ class BottlePainter extends CustomPainter {
   final double drainProgress;
   final bool hideTopRun;
   final int hidden;
+  final int capacity;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -149,12 +151,17 @@ class BottlePainter extends CustomPainter {
     );
     canvas.save();
     canvas.clipPath(bottleInterior(size));
-    final layerHeight = size.height * 44 / 226;
+    final layerHeight = size.height * 44 / 226 * game.capacity / capacity;
     for (final run in liquidRuns(layers, hidden: hidden)) {
       if (hideTopRun && run.start + run.count == layers.length) continue;
-      final spent = run.start + run.count == layers.length
-          ? layerHeight * drainAmount * pourRise(drainProgress)
-          : 0.0;
+      final spent =
+          layerHeight *
+          (run.start +
+                  run.count -
+                  layers.length +
+                  drainAmount * pourRise(drainProgress))
+              .clamp(0, run.count);
+      if (spent >= layerHeight * run.count) continue;
       final y = bottom - layerHeight * (run.start + run.count) + spent;
       final rect = Rect.fromLTWH(
         left + 4,
@@ -232,7 +239,7 @@ class BottlePainter extends CustomPainter {
       Paint()..color = const Color(0xff102931).withValues(alpha: .78),
     );
     if (corkVisible &&
-        layers.length == game.capacity &&
+        layers.length == capacity &&
         layers.every((c) => c == layers.first)) {
       final cap = corkRect(size);
       canvas.save();
@@ -246,6 +253,7 @@ class BottlePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant BottlePainter oldDelegate) =>
       hidden != oldDelegate.hidden ||
+      capacity != oldDelegate.capacity ||
       corkVisible != oldDelegate.corkVisible ||
       drainAmount != oldDelegate.drainAmount ||
       drainProgress != oldDelegate.drainProgress ||
@@ -260,7 +268,11 @@ class PourFillPainter extends CustomPainter {
     required this.color,
     required this.amount,
     required this.progress,
+    this.hidden = 0,
+    this.capacity = game.capacity,
   });
+  final int hidden;
+  final int capacity;
   final List<int> layers;
   final int color, amount;
   final double progress;
@@ -268,10 +280,13 @@ class PourFillPainter extends CustomPainter {
   /// Bottom of the whole color volume, including matching liquid already there.
   double runBottom(Size size) {
     var start = layers.length;
-    while (start > 0 && layers[start - 1] == color) {
+    while (start > 0 &&
+        (hidden & (1 << (start - 1))) == 0 &&
+        layers[start - 1] == color) {
       start--;
     }
-    return bottleLiquidSurface(start, size.height);
+    return bottleLiquidSurface(0, size.height) -
+        start * size.height * 44 / 226 * game.capacity / capacity;
   }
 
   @override
@@ -283,7 +298,7 @@ class PourFillPainter extends CustomPainter {
     final left = x - width / 2;
     final top = bottleRimY(size.height);
     final bottom = bottleLiquidSurface(0, size.height);
-    final layerHeight = size.height * 44 / 226;
+    final layerHeight = size.height * 44 / 226 * game.capacity / capacity;
     final base = bottom - layerHeight * layers.length;
     final surface = base - layerHeight * amount * pourRise(progress);
     final inkColor = game.palette[color];
@@ -332,6 +347,8 @@ class PourFillPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant PourFillPainter oldDelegate) =>
+      hidden != oldDelegate.hidden ||
+      capacity != oldDelegate.capacity ||
       color != oldDelegate.color ||
       amount != oldDelegate.amount ||
       progress != oldDelegate.progress ||
@@ -498,6 +515,7 @@ class BottleTile extends StatelessWidget {
     this.corkVisible = true,
     this.hideTopRun = false,
     this.hidden = 0,
+    this.capacity = game.capacity,
   });
   final int index;
   final List<int> layers;
@@ -506,13 +524,14 @@ class BottleTile extends StatelessWidget {
   final bool corkVisible;
   final bool hideTopRun;
   final int hidden;
+  final int capacity;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: selected,
     label:
-        'Frasco ${index + 1}: ${layers.isEmpty ? 'vazio' : [for (var i = 0; i < layers.length; i++) i < hidden ? 'camada oculta' : game.palette[layers[i]].name].join(', ')}',
+        '${capacity == game.capacity ? 'Frasco ${index + 1}' : 'Coletor ${index + 1}: ${layers.length} de $capacity'}: ${layers.isEmpty ? 'vazio' : [for (var i = 0; i < layers.length; i++) (hidden & (1 << i)) != 0 ? 'camada oculta' : game.palette[layers[i]].name].join(', ')}',
     child: GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -538,6 +557,7 @@ class BottleTile extends StatelessWidget {
                   corkVisible: corkVisible,
                   hideTopRun: hideTopRun,
                   hidden: hidden,
+                  capacity: capacity,
                 ),
               ),
             ),
@@ -546,7 +566,9 @@ class BottleTile extends StatelessWidget {
               left: 0,
               right: 0,
               child: Text(
-                '${index + 1}',
+                capacity == game.capacity
+                    ? '${index + 1}'
+                    : '${layers.length}/$capacity',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: muted, fontSize: 11),
               ),

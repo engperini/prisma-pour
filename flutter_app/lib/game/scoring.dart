@@ -44,7 +44,11 @@ class ReplayResult {
 }
 
 /// Invalid replay, including moves after completion, returns null.
-ReplayResult? replayEvents(game.Board initial, Object? events) {
+ReplayResult? replayEvents(
+  game.Board initial,
+  Object? events, {
+  Map<int, int> collectors = const {},
+}) {
   if (events is! List || events.length > 300) return null;
   var board = game.copy(initial);
   var pours = 0, undos = 0, hints = 0;
@@ -53,7 +57,7 @@ ReplayResult? replayEvents(game.Board initial, Object? events) {
     if (event is! Map || event['type'] is! String) return null;
     switch (event['type']) {
       case 'move':
-        if (game.solved(board) ||
+        if (game.solved(board, collectors: collectors) ||
             event['from'] is! int ||
             event['to'] is! int) {
           return null;
@@ -62,6 +66,7 @@ ReplayResult? replayEvents(game.Board initial, Object? events) {
           board,
           event['from'] as int,
           event['to'] as int,
+          collectors: collectors,
         );
         if (result == null) return null;
         history.add(board);
@@ -72,7 +77,7 @@ ReplayResult? replayEvents(game.Board initial, Object? events) {
         board = history.removeLast();
         undos++;
       case 'hint':
-        if (game.solved(board)) return null;
+        if (game.solved(board, collectors: collectors)) return null;
         hints++;
       default:
         return null;

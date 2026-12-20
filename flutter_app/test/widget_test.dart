@@ -29,7 +29,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Desafio Especialista'));
     await tester.pumpAndSettle();
-    expect(find.text('01 / 05'), findsOneWidget);
+    expect(find.text('01 / 06'), findsOneWidget);
     final first = find.byKey(const ValueKey('bottle-0'));
     expect(
       find.descendant(
@@ -44,13 +44,69 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1400));
     expect(tester.widget<BottleTile>(target).layers, [1]);
+    Future<void> pour(int from, int to) async {
+      await tester.tap(find.byKey(ValueKey('bottle-$from')));
+      await tester.tap(find.byKey(ValueKey('bottle-$to')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pumpAndSettle();
+    }
+
+    await pour(1, 5);
+    await pour(1, 0);
+    expect(tester.widget<BottleTile>(first).layers, [1, 3, 0, 0]);
     expect(
-      find.descendant(
-        of: first,
-        matching: find.bySemanticsLabel(RegExp('Frasco 1: .*Coral')),
-      ),
+      find.bySemanticsLabel(RegExp('Frasco 1: .*Coral, Coral')),
       findsOneWidget,
     );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desafio Especialista'));
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('Frasco 1: .*Coral, Coral')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Especialista oferece a sexta fase com dois coletores altos', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({
+      'prisma-pour-flutter-mode': 'especialista',
+      'prisma-pour-save-especialista': jsonEncode({
+        'level': 5,
+        'board': [
+          ...game.expertLevels[2],
+          [0, 0, 0, 0],
+          [1, 1, 1, 1],
+        ],
+        'moves': 0,
+      }),
+    });
+    await tester.pumpWidget(const PrismaPourApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desafio Especialista'));
+    await tester.pumpAndSettle();
+    expect(find.text('06 / 06'), findsOneWidget);
+    final tall = find.bySemanticsLabel(RegExp('Coletor 9: 4 de 8'));
+    final regular = find.byKey(const ValueKey('bottle-1'));
+    expect(tall, findsOneWidget);
+    expect(
+      tester.getSize(tall).height,
+      greaterThan(tester.getSize(regular).height),
+    );
+    await tester.tap(regular);
+    await tester.tap(tall);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(find.bySemanticsLabel(RegExp('Coletor 9: 5 de 8')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
